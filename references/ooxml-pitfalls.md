@@ -1,0 +1,43 @@
+# OOXML 中文排版、PptxGenJS 与 macOS 渲染避坑手册
+
+本手册沉淀自真实工程排障，**所有陷阱均已在 `scripts/polish_ooxml.py` 与标准命令行中固化解决**；当扩展新母版或新风格时须严格遵守以下规则。
+
+---
+
+## 1. OOXML 中文字体绑定铁律（解决中文缺字与乱回退）
+- **根因**：
+  1. `apply_theme.js` / `pptxgenjs` 默认仅更新 `theme1.xml` 的 `<a:latin>`，却把 `<a:font script="Hans" typeface="等线 Light"/>` 留在主题里；
+  2. `pptxgenjs` 写入 `<a:latin typeface="+mn-lt" pitchFamily="34" charset="0"/>`、`<a:ea ... charset="-122"/>`、`<a:cs typeface="+mn-lt" charset="-120"/>`，导致 LibreOffice 将中文错误路由至无中文字形的西文/希伯来字体（如 `FrankRuhlHofshi-Bold` / `LinuxLibertineG`）。
+- **唯一正确写法**（已固化于 `scripts/polish_ooxml.py`）：
+  1. 在 `ppt/theme/theme1.xml` 的 `majorFont` / `minorFont` 中同时写入 `<a:latin>`、`<a:ea>`、`<a:font script="Hans">` 与 `<a:font script="Hant">`，并将 `<a:cs typeface=""/>` 置空；
+  2. 全篇清理所有 `<a:latin>`、`<a:ea>`、`<a:cs>`、`<a:buFont>` 上的 `pitchFamily` 与 `charset` 属性，将 `<a:cs>` 规范为 `+mj-cs` / `+mn-cs`，并设置 `lang="zh-CN"`；
+  3. 替换 `docProps/app.xml` 与母版 `<a:buFont>` 中残留的 `Arial`。
+
+## 2. macOS Apple Silicon 下 LibreOffice 无头转换规范
+- **根因**：
+  1. 若当前运行环境启用了 macOS 命令沙箱，沙箱会拦截 LibreOffice 的 AppKit `InitVCL`（Signal 6 崩溃），此时须**仅对 `soffice` 单独解除沙箱隔离执行**（其余 `node`/`python`/`pdffonts`/`pdftoppm` 可留在沙箱内）；无沙箱的普通本地终端直接执行即可；
+  2. LibreOffice 捆绑的 Fontconfig 默认查找 Intel 路径 `/usr/local/etc/fonts/fonts.conf`，在 Apple Silicon 上找不到 `~/Library/Fonts/` 里的思源字体；
+  3. 并发或多轮转换共用默认用户配置目录容易卡死或锁文件冲突。
+- **标准命令**：
+  ```bash
+  FONTCONFIG_FILE=/opt/homebrew/etc/fonts/fonts.conf /opt/homebrew/bin/soffice \
+    -env:UserInstallation=file:///tmp/lo_studio_run \
+    --headless --norestore --nofirststartwizard \
+    --convert-to pdf --outdir <preview_dir> <pptx_path>
+  ```
+- **精确 1920×1080 转图**（避免 `-r 144` 舍入成 `1921×1080`）：
+  ```bash
+  /opt/homebrew/bin/pdftoppm -png -scale-to-x 1920 -scale-to-y 1080 <pdf_path> <preview_dir>/slide
+  ```
+
+## 3. PptxGenJS 4 个高频陷阱与固化解法
+1. **`defineSlideMaster` 静默忽略 `oval` 键**：仅支持 `rect` / `line` / `text` / `placeholder` / `image`。画时间轴圆点时，在母版中先建 `rect`（命名为 `DECO_节点_*`），由 `polish_ooxml.py` 将 `<a:prstGeom prst="rect"/>` 精准改为 `ellipse`。
+2. **填充图形传 `line: { width: 0 }` 反生成 `1pt` 边框**：`pptxgenjs` 将 `0` 视作 falsy 而默认回退为 `1pt`（`w="12700"`）。填充色块/短块一律**不传 `line` 属性**，并由 `polish_ooxml.py` 强制写入 `<a:ln><a:noFill/></a:ln>`。
+3. **`addTable` 的 `margin` 单位是 pt 而非 inch**：`0.06in = 4.3pt`、`0.08in = 5.8pt`；同时在 `polish_ooxml.py` 中对 `<a:tcPr>` 统一写入精确 EMU（`marL="73152" marR="73152" marT="54864" marB="54864"`）。
+4. **占位符 `<p:cNvPr name="..."/>` 被 PptxGenJS 写成 `Text 0`**：须由 `polish_ooxml.py` 根据版式顺序映射表将语义名称（`PH_眉标`、`PH_标题`、`PH_正文`、`PH_页码` 等）同步回写至 `slideLayout*.xml` 与 `slide*.xml`。
+
+## 4. OOXML XSD 校验与图表细节
+- **空 ZIP 目录项**：`JSZip`（`apply_theme.js`）会写出空目录项触发 `validate.py` 告警，重打包 ZIP 时务必跳过 `item.is_dir()`。
+- **图表 XSD 子元素严格序**：`c:catAx`/`c:valAx`、`c:dLbls`、`c:ser`（柱/折线/环形）、`c:legend` 的子标签顺序在 XSD 中极严格，任何新增节点必须通过 `insert_ordered()` 按顺序表插入。
+- **环形图各扇区百分比对比度**：`pptxgenjs` 会为每个扇区生成独立 `<c:dLbl>` 并写死 `dk1` Regular，须在 `polish_ooxml.py` 中遍历每个 `<c:dLbl>` 按扇区底色明暗分别设为 `lt1 Bold` 或 `dk1 Bold`。
+- **折线图峰值与终点防碰撞**：为 `accent2` 峰值圆点同时补 `0.5pt accent2` 边框（确保 LibreOffice 显色），并将下降段终点标签设为 `<c:dLblPos val="b"/>` 避开折线。

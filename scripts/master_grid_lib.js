@@ -1,0 +1,1671 @@
+/**
+ * Parameterized 12-Column Swiss Grid & Slide Master Library for commercial-pptx-studio.
+ *
+ * Canvas: 13.333 x 7.5 in (16:9 LAYOUT_WIDE)
+ * Margins: L/R 0.667 in, Top 0.60 in | 12 Columns: W=0.78 in, Gutter=0.24 in, Step=1.02 in
+ * Layouts: L01_封面 through L12_通栏趋势图 (100% schemeClr + major/minor theme font slots)
+ *
+ * Note: When running a deck build script from a project workspace while requiring this library
+ * from ~/.gemini/config/skills/commercial-pptx-studio/scripts/master_grid_lib.js, set
+ * NODE_PATH=<workspace>/node_modules (or install pptxgenjs globally) so Node resolves pptxgenjs.
+ */
+
+const pptxgen = require("pptxgenjs");
+const { applyTheme } = require("./ooxml_engine/apply_theme.js");
+
+// ============================================================================
+// Swiss 12-Column Grid Math
+// ============================================================================
+const MARGIN_L = 0.667;
+const COL_W = 0.78;
+const GUTTER = 0.24;
+const STEP = 1.02; // COL_W + GUTTER
+
+function colX(c) {
+  return Number((MARGIN_L + (c - 1) * STEP).toFixed(3));
+}
+
+function colEnd(c) {
+  return Number((MARGIN_L + (c - 1) * STEP + COL_W).toFixed(3));
+}
+
+function span(c1, c2) {
+  return {
+    x: colX(c1),
+    w: Number(((c2 - c1 + 1) * STEP - GUTTER).toFixed(3)),
+  };
+}
+
+// ============================================================================
+// Verified Commercial Theme Presets (WCAG AA/AAA Calibrated, 12 OOXML Slots)
+// ============================================================================
+const PRESET_THEMES = {
+  GalleryColdCobalt: {
+    name: "GalleryColdCobalt",
+    headFontFace: "Source Han Serif CN",
+    bodyFontFace: "Source Han Sans CN",
+    colors: {
+      lt1: "F8F9FA",
+      dk1: "111318",
+      dk2: "141923",
+      lt2: "EBEEF2",
+      accent1: "1F2937",
+      accent2: "2563EB",
+      accent3: "525C68",
+      accent4: "BCC4CE",
+      accent5: "157347",
+      accent6: "B42318",
+      hlink: "1D4ED8",
+      folHlink: "525C68",
+    },
+  },
+  BankerEmeraldBronze: {
+    name: "BankerEmeraldBronze",
+    headFontFace: "Source Han Serif CN",
+    bodyFontFace: "Source Han Sans CN",
+    colors: {
+      lt1: "F7F8F6",
+      dk1: "141716",
+      dk2: "12372A",
+      lt2: "E9EDE8",
+      accent1: "12372A",
+      accent2: "9A6728",
+      accent3: "555E5A",
+      accent4: "B8C1BC",
+      accent5: "1F6E4A",
+      accent6: "9E2A2B",
+      hlink: "12372A",
+      folHlink: "555E5A",
+    },
+  },
+  SwissEditorialMagazine: {
+    name: "SwissEditorialMagazine",
+    headFontFace: "Source Han Serif CN",
+    bodyFontFace: "Source Han Sans CN",
+    colors: {
+      lt1: "F6F3EC",
+      dk1: "1A1A1A",
+      dk2: "17243E",
+      lt2: "ECE7DC",
+      accent1: "17243E",
+      accent2: "E4572E",
+      accent3: "6B6B66",
+      accent4: "B9B4A8",
+      accent5: "2E7D5B",
+      accent6: "A4262C",
+      hlink: "17243E",
+      folHlink: "6B6B66",
+    },
+  },
+  SwissKleinEditorial: {
+    name: "SwissKleinEditorial",
+    headFontFace: "Source Han Sans CN",
+    bodyFontFace: "Source Han Sans CN",
+    colors: {
+      lt1: "FAFAF8",
+      dk1: "0A0A0A",
+      dk2: "002FA7",
+      lt2: "F0F0EE",
+      accent1: "0A0A0A",
+      accent2: "002FA7",
+      accent3: "595959",
+      accent4: "D4D4D2",
+      accent5: "157347",
+      accent6: "C81E1E",
+      hlink: "002FA7",
+      folHlink: "595959",
+    },
+  },
+  ConsultingExecutive: {
+    name: "ConsultingExecutive",
+    headFontFace: "Source Han Sans CN",
+    bodyFontFace: "Source Han Sans CN",
+    colors: {
+      lt1: "FFFFFF",
+      dk1: "111827",
+      dk2: "0A2540",
+      lt2: "F1F5F9",
+      accent1: "0A2540",
+      accent2: "0066CC",
+      accent3: "4B5563",
+      accent4: "CBD5E1",
+      accent5: "15803D",
+      accent6: "B91C1C",
+      hlink: "0066CC",
+      folHlink: "4B5563",
+    },
+  },
+};
+
+const LAYOUTS = {
+  L01: "L01_封面",
+  L02: "L02_目录",
+  L03: "L03_章节过渡",
+  L04: "L04_核心KPI看板",
+  L05: "L05_单图解读",
+  L06: "L06_双图对比",
+  L07: "L07_复盘归因矩阵",
+  L08: "L08_明年路线图",
+  L09: "L09_预算人手表格",
+  L10: "L10_封底",
+  L11: "L11_要点与引文",
+  L12: "L12_通栏趋势图",
+};
+
+// Theme font slot tokens (polished by polish_ooxml.py to bind Hans/Hant East Asian scripts)
+const FONT_MAJOR = "+mj-lt";
+const FONT_MINOR = "+mn-lt";
+
+/**
+ * Create a 16:9 PptxGenJS presentation pre-loaded with 12 named Swiss-grid slide masters.
+ *
+ * @param {object} [opts]
+ * @param {string} [opts.title="商业汇报模板_v1"]
+ * @param {string} [opts.subject=""]
+ * @param {string} [opts.author=""]
+ * @param {string} [opts.company=""]
+ * @param {string} [opts.footerText="年度经营总结 · 2026"]
+ * @param {string} [opts.coverBrow="2026 / 年度经营报告"]
+ * @param {boolean} [opts.showDisclaimer=false] - Default OFF per commercial template policy
+ * @param {string} [opts.disclaimerText="示例数据，请替换"]
+ * @param {number} [opts.tocRows=3] - Number of TOC placeholder rows in L02 (3..5)
+ * @param {object} [opts.theme=PRESET_THEMES.GalleryColdCobalt]
+ * @param {string} [opts.headFontFace] - Override theme.headFontFace
+ * @param {string} [opts.bodyFontFace] - Override theme.bodyFontFace
+ */
+function createGridPresentation(opts = {}) {
+  const {
+    title = "商业汇报模板_v1",
+    subject = "",
+    author = "",
+    company = "",
+    footerText = "年度经营总结 · 2026",
+    coverBrow = "2026 / 年度经营报告",
+    showDisclaimer = false,
+    disclaimerText = "示例数据，请替换",
+    tocRows = 3,
+    theme = PRESET_THEMES.GalleryColdCobalt,
+    headFontFace,
+    bodyFontFace,
+  } = opts;
+
+  const resolvedTheme = theme || PRESET_THEMES.GalleryColdCobalt;
+  const majorFont = headFontFace || resolvedTheme.headFontFace || "Source Han Serif CN";
+  const minorFont = bodyFontFace || resolvedTheme.bodyFontFace || "Source Han Sans CN";
+  const clampedTocRows = Math.max(2, Math.min(5, Number(tocRows) || 3));
+
+  const pres = new pptxgen();
+  pres.layout = "LAYOUT_WIDE"; // 13.333 x 7.5 in
+  pres.title = title;
+  pres.subject = subject;
+  pres.author = author;
+  pres.company = company;
+
+  pres.theme = {
+    headFontFace: majorFont,
+    bodyFontFace: minorFont,
+  };
+
+  const C = pres.SchemeColor;
+
+  // Common light-page chrome (Header line y=0.90, Footer line y=6.90, Footer text, Optional Disclaimer, Slide Number)
+  const lightChromeObjects = () => {
+    const objs = [
+      {
+        placeholder: {
+          options: {
+            name: "PH_眉标",
+            type: "body",
+            ...span(1, 8),
+            y: 0.6,
+            h: 0.3,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            bold: true,
+            charSpacing: 1.5,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "00 / 章节名",
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_页眉通栏线",
+          ...span(1, 12),
+          y: 0.9,
+          h: 0,
+          line: { color: C.text1, width: 0.75 },
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_页脚线",
+          ...span(1, 12),
+          y: 6.9,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        text: {
+          text: footerText,
+          options: {
+            objectName: "DECO_页脚文字",
+            ...span(1, 6),
+            y: 6.975,
+            h: 0.25,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            charSpacing: 0.3,
+            color: C.accent3,
+            align: "left",
+            valign: "middle",
+            margin: 0,
+          },
+        },
+      },
+    ];
+
+    if (showDisclaimer) {
+      objs.push({
+        text: {
+          text: disclaimerText,
+          options: {
+            objectName: "DECO_示例标注",
+            ...span(8, 11),
+            y: 6.975,
+            h: 0.25,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            charSpacing: 0.3,
+            color: C.accent3,
+            align: "right",
+            valign: "middle",
+            margin: 0,
+          },
+        },
+      });
+    }
+    return objs;
+  };
+
+  const darkDisclaimerObj = () =>
+    showDisclaimer
+      ? [
+          {
+            text: {
+              text: disclaimerText,
+              options: {
+                objectName: "DECO_示例标注",
+                ...span(9, 12),
+                y: 6.975,
+                h: 0.25,
+                fontFace: FONT_MINOR,
+                fontSize: 12,
+                charSpacing: 0.3,
+                color: C.background1,
+                align: "right",
+                valign: "middle",
+                margin: 0,
+              },
+            },
+          },
+        ]
+      : [];
+
+  const lightSlideNum = {
+    x: colX(12),
+    y: 6.975,
+    w: COL_W,
+    h: 0.25,
+    fontFace: FONT_MINOR,
+    fontSize: 12,
+    color: C.text1,
+    align: "right",
+    valign: "middle",
+  };
+
+  // Standard content page title placeholder (L3: 32pt major Bold, y=1.20, h=1.05, cols 1-10)
+  const contentTitlePh = (c2 = 10) => ({
+    placeholder: {
+      options: {
+        name: "PH_标题",
+        type: "title",
+        ...span(1, c2),
+        y: 1.2,
+        h: 1.05,
+        fontFace: FONT_MAJOR,
+        fontSize: 32,
+        bold: true,
+        color: C.text1,
+        align: "left",
+        valign: "top",
+        lineSpacingMultiple: 1.15,
+        margin: 0,
+      },
+      text: "页标题占位符",
+    },
+  });
+
+  // ==========================================================================
+  // L01_封面 — Dark dk2 anchor, 54pt major title, accent2 short bar, vertical hairline
+  // ==========================================================================
+  pres.defineSlideMaster({
+    title: LAYOUTS.L01,
+    background: { color: C.text2 },
+    objects: [
+      {
+        placeholder: {
+          options: {
+            name: "PH_眉标",
+            type: "body",
+            ...span(1, 8),
+            y: 0.6,
+            h: 0.3,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            bold: true,
+            charSpacing: 1.5,
+            color: C.background1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: coverBrow,
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_标题",
+            type: "title",
+            ...span(1, 8),
+            y: 3.3,
+            h: 1.8,
+            fontFace: FONT_MAJOR,
+            fontSize: 54,
+            bold: true,
+            color: C.background1,
+            align: "left",
+            valign: "bottom",
+            lineSpacingMultiple: 1.05,
+            margin: 0,
+          },
+          text: "封面大标题",
+        },
+      },
+      {
+        rect: {
+          objectName: "DECO_封面强调短块",
+          x: colX(1),
+          y: 5.25,
+          w: 0.6,
+          h: 0.06,
+          fill: { color: C.accent2 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_导语",
+            type: "body",
+            ...span(1, 6),
+            y: 5.4,
+            h: 0.75,
+            fontFace: FONT_MAJOR,
+            fontSize: 20,
+            color: C.background1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "副标题占位符",
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_封面反白竖线",
+          x: colEnd(9),
+          y: 0.6,
+          w: 0,
+          h: 6.0,
+          line: { color: C.background1, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_正文",
+            type: "body",
+            x: colX(10),
+            y: 5.7,
+            w: span(10, 12).w,
+            h: 0.9,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            charSpacing: 0.3,
+            color: C.background1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.3,
+            margin: 0,
+          },
+          text: "汇报元信息占位符",
+        },
+      },
+      ...darkDisclaimerObj(),
+    ],
+  });
+
+  // ==========================================================================
+  // L02_目录 — Left cols 1-4, Right cols 6-12 (configurable 2..5 rows)
+  // ==========================================================================
+  const l02Objs = [
+    ...lightChromeObjects(),
+    contentTitlePh(4),
+    {
+      placeholder: {
+        options: {
+          name: "PH_导语",
+          type: "body",
+          ...span(1, 4),
+          y: 2.4,
+          h: 1.5,
+          fontFace: FONT_MAJOR,
+          fontSize: 20,
+          color: C.accent3,
+          align: "left",
+          valign: "top",
+          lineSpacingMultiple: 1.4,
+          margin: 0,
+        },
+        text: "目录导语占位符",
+      },
+    },
+  ];
+  const tocStep = clampedTocRows <= 3 ? 1.2 : Number((4.05 / clampedTocRows).toFixed(3));
+  for (let i = 0; i < clampedTocRows; i++) {
+    const ry = Number((2.4 + i * tocStep).toFixed(3));
+    const entryH = Number(Math.max(0.55, tocStep - 0.25).toFixed(3));
+    l02Objs.push(
+      {
+        line: {
+          objectName: `DECO_目录线_${i + 1}`,
+          ...span(6, 12),
+          y: ry,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_目录序号_${i + 1}`,
+            type: "body",
+            ...span(6, 6),
+            y: Number((ry + 0.14).toFixed(3)),
+            h: 0.45,
+            fontFace: FONT_MAJOR,
+            fontSize: 20,
+            bold: true,
+            color: C.text2,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: `0${i + 1}`,
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_目录条目_${i + 1}`,
+            type: "body",
+            ...span(7, 11),
+            y: Number((ry + 0.14).toFixed(3)),
+            h: entryH,
+            fontFace: FONT_MAJOR,
+            fontSize: 20,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.35,
+            margin: 0,
+          },
+          text: "章节名称",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_目录页码_${i + 1}`,
+            type: "body",
+            ...span(12, 12),
+            y: Number((ry + 0.14).toFixed(3)),
+            h: 0.45,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            color: C.accent3,
+            align: "right",
+            valign: "top",
+            margin: 0,
+          },
+          text: "P03",
+        },
+      }
+    );
+  }
+  pres.defineSlideMaster({
+    title: LAYOUTS.L02,
+    background: { color: C.background1 },
+    objects: l02Objs,
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L03_章节过渡 — 160pt number cols 1-5, Title cols 7-12
+  // ==========================================================================
+  pres.defineSlideMaster({
+    title: LAYOUTS.L03,
+    background: { color: C.background1 },
+    objects: [
+      ...lightChromeObjects(),
+      {
+        placeholder: {
+          options: {
+            name: "PH_KPI数字",
+            type: "body",
+            ...span(1, 5),
+            y: 2.1,
+            h: 2.7,
+            fontFace: FONT_MAJOR,
+            fontSize: 160,
+            bold: true,
+            charSpacing: -2,
+            color: C.text2,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 0.9,
+            margin: 0,
+          },
+          text: "01",
+        },
+      },
+      {
+        rect: {
+          objectName: "DECO_章节强调短块",
+          x: colX(7),
+          y: 2.25,
+          w: 0.6,
+          h: 0.06,
+          fill: { color: C.accent2 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_标题",
+            type: "title",
+            ...span(7, 12),
+            y: 2.4,
+            h: 1.65,
+            fontFace: FONT_MAJOR,
+            fontSize: 54,
+            bold: true,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.05,
+            margin: 0,
+          },
+          text: "章节标题",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_导语",
+            type: "body",
+            ...span(7, 11),
+            y: 4.35,
+            h: 1.05,
+            fontFace: FONT_MAJOR,
+            fontSize: 20,
+            color: C.accent3,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "一句话章节摘要",
+        },
+      },
+    ],
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L04_核心KPI看板 — Main KPI cols 1-6 (96pt), 3 Sub KPIs cols 8-12 (54pt)
+  // ==========================================================================
+  const l04Objs = [
+    ...lightChromeObjects(),
+    contentTitlePh(10),
+    {
+      placeholder: {
+        options: {
+          name: "PH_KPI标签",
+          type: "body",
+          ...span(1, 6),
+          y: 2.4,
+          h: 0.3,
+          fontFace: FONT_MINOR,
+          fontSize: 16,
+          color: C.accent3,
+          align: "left",
+          valign: "top",
+          margin: 0,
+        },
+        text: "主指标名称",
+      },
+    },
+    {
+      placeholder: {
+        options: {
+          name: "PH_KPI数字",
+          type: "body",
+          ...span(1, 6),
+          y: 2.7,
+          h: 1.65,
+          fontFace: FONT_MAJOR,
+          fontSize: 96,
+          bold: true,
+          charSpacing: -2,
+          color: C.accent2,
+          align: "left",
+          valign: "top",
+          lineSpacingMultiple: 0.9,
+          margin: 0,
+        },
+        text: "0,000",
+      },
+    },
+    {
+      placeholder: {
+        options: {
+          name: "PH_KPI同比",
+          type: "body",
+          ...span(1, 6),
+          y: 4.5,
+          h: 0.45,
+          fontFace: FONT_MINOR,
+          fontSize: 16,
+          bold: true,
+          color: C.accent5,
+          align: "left",
+          valign: "top",
+          margin: 0,
+        },
+        text: "▲+0.0%",
+      },
+    },
+    {
+      placeholder: {
+        options: {
+          name: "PH_导语",
+          type: "body",
+          ...span(1, 6),
+          y: 5.25,
+          h: 1.2,
+          fontFace: FONT_MAJOR,
+          fontSize: 20,
+          color: C.text1,
+          align: "left",
+          valign: "top",
+          lineSpacingMultiple: 1.4,
+          margin: 0,
+        },
+        text: "一句话经营总评",
+      },
+    },
+  ];
+  const subYs = [2.4, 3.9, 5.4];
+  subYs.forEach((sy, idx) => {
+    l04Objs.push(
+      {
+        line: {
+          objectName: `DECO_次KPI线_${idx + 1}`,
+          ...span(8, 12),
+          y: sy,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_KPI标签_${idx + 1}`,
+            type: "body",
+            ...span(8, 10),
+            y: Number((sy + 0.1).toFixed(3)),
+            h: 0.32,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            color: C.accent3,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "次级指标",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_KPI同比_${idx + 1}`,
+            type: "body",
+            ...span(11, 12),
+            y: Number((sy + 0.1).toFixed(3)),
+            h: 0.32,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            bold: true,
+            color: C.accent5,
+            align: "right",
+            valign: "top",
+            margin: 0,
+          },
+          text: "▲+0.0%",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_KPI数字_${idx + 1}`,
+            type: "body",
+            ...span(8, 12),
+            y: Number((sy + 0.42).toFixed(3)),
+            h: 0.78,
+            fontFace: FONT_MAJOR,
+            fontSize: 54,
+            bold: true,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.05,
+            margin: 0,
+          },
+          text: "0.0",
+        },
+      }
+    );
+  });
+  pres.defineSlideMaster({
+    title: LAYOUTS.L04,
+    background: { color: C.background1 },
+    objects: l04Objs,
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L05_单图解读 — Hero Stat Anchor cols 1-4 | Native Chart cols 6-12
+  // ==========================================================================
+  pres.defineSlideMaster({
+    title: LAYOUTS.L05,
+    background: { color: C.background1 },
+    objects: [
+      ...lightChromeObjects(),
+      contentTitlePh(10),
+      {
+        line: {
+          objectName: "DECO_解读顶线",
+          ...span(1, 4),
+          y: 2.4,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_KPI数字",
+            type: "body",
+            ...span(1, 4),
+            y: 2.52,
+            h: 0.92,
+            fontFace: FONT_MAJOR,
+            fontSize: 54,
+            bold: true,
+            color: C.text2,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.0,
+            margin: 0,
+          },
+          text: "100%",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_KPI标签",
+            type: "body",
+            ...span(1, 4),
+            y: 3.52,
+            h: 0.36,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            bold: true,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "核心结论指标说明",
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_解读中线",
+          ...span(1, 4),
+          y: 4.02,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_正文",
+            type: "body",
+            ...span(1, 4),
+            y: 4.18,
+            h: 2.42,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.5,
+            margin: 0,
+          },
+          text: "核心解读要点",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_图表",
+            type: "chart",
+            ...span(6, 12),
+            y: 2.4,
+            h: 4.2,
+            color: C.text1,
+          },
+          text: "图表占位符",
+        },
+      },
+    ],
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L06_双图对比 — Left cols 1-7, Gutter line x=7.687, Right cols 8-12
+  // ==========================================================================
+  pres.defineSlideMaster({
+    title: LAYOUTS.L06,
+    background: { color: C.background1 },
+    objects: [
+      ...lightChromeObjects(),
+      contentTitlePh(10),
+      {
+        placeholder: {
+          options: {
+            name: "PH_KPI标签_左",
+            type: "body",
+            ...span(1, 7),
+            y: 2.4,
+            h: 0.35,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            bold: true,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "左图标题",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_图表_左",
+            type: "chart",
+            ...span(1, 7),
+            y: 2.85,
+            h: 3.0,
+            color: C.text1,
+          },
+          text: "左图占位符",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_正文_左",
+            type: "body",
+            ...span(1, 7),
+            y: 6.0,
+            h: 0.6,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.accent3,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "左图一句话解读",
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_双图竖线",
+          x: 7.687,
+          y: 2.4,
+          w: 0,
+          h: 4.2,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_KPI标签_右",
+            type: "body",
+            ...span(8, 12),
+            y: 2.4,
+            h: 0.35,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            bold: true,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "右图标题",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_图表_右",
+            type: "chart",
+            ...span(8, 12),
+            y: 2.85,
+            h: 3.0,
+            color: C.text1,
+          },
+          text: "右图占位符",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_正文_右",
+            type: "body",
+            ...span(8, 12),
+            y: 6.0,
+            h: 0.6,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.accent3,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "右图一句话解读",
+        },
+      },
+    ],
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L07_复盘归因矩阵 — 6+6 exception, cross 0.75pt dk1, Q1 highlight lt2
+  // ==========================================================================
+  const l07Objs = [
+    ...lightChromeObjects(),
+    contentTitlePh(10),
+    {
+      rect: {
+        objectName: "DECO_重点象限底色",
+        ...span(1, 6),
+        y: 2.4,
+        h: 1.95,
+        fill: { color: C.background2 },
+      },
+    },
+    {
+      rect: {
+        objectName: "DECO_重点象限短块",
+        x: colX(1),
+        y: 2.4,
+        w: 0.6,
+        h: 0.06,
+        fill: { color: C.accent2 },
+      },
+    },
+    {
+      line: {
+        objectName: "DECO_矩阵竖线",
+        x: 6.667,
+        y: 2.4,
+        w: 0,
+        h: 4.2,
+        line: { color: C.text1, width: 0.75 },
+      },
+    },
+    {
+      line: {
+        objectName: "DECO_矩阵横线",
+        ...span(1, 12),
+        y: 4.5,
+        h: 0,
+        line: { color: C.text1, width: 0.75 },
+      },
+    },
+  ];
+  const quads = [
+    { id: "Q1", cols: [1, 6], yTitle: 2.58, yBody: 3.0, hBody: 1.28 },
+    { id: "Q2", cols: [7, 12], yTitle: 2.58, yBody: 3.0, hBody: 1.28 },
+    { id: "Q3", cols: [1, 6], yTitle: 4.68, yBody: 5.1, hBody: 1.45 },
+    { id: "Q4", cols: [7, 12], yTitle: 4.68, yBody: 5.1, hBody: 1.45 },
+  ];
+  quads.forEach((q) => {
+    l07Objs.push(
+      {
+        placeholder: {
+          options: {
+            name: `PH_KPI标签_${q.id}`,
+            type: "body",
+            ...span(q.cols[0], q.cols[1]),
+            y: q.yTitle,
+            h: 0.35,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            bold: true,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "象限标题",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_正文_${q.id}`,
+            type: "body",
+            ...span(q.cols[0], q.cols[1]),
+            y: q.yBody,
+            h: q.hBody,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "象限要点",
+        },
+      }
+    );
+  });
+  pres.defineSlideMaster({
+    title: LAYOUTS.L07,
+    background: { color: C.background1 },
+    objects: l07Objs,
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L08_明年路线图 — 4 Phases × 3 cols each, Axis y=3.75 (0.75pt dk1)
+  // ==========================================================================
+  const l08Objs = [
+    ...lightChromeObjects(),
+    contentTitlePh(10),
+    {
+      line: {
+        objectName: "DECO_时间轴",
+        ...span(1, 12),
+        y: 3.75,
+        h: 0,
+        line: { color: C.text1, width: 0.75 },
+      },
+    },
+  ];
+  const qCols = [
+    [1, 3],
+    [4, 6],
+    [7, 9],
+    [10, 12],
+  ];
+  qCols.forEach(([c1, c2], idx) => {
+    const isKey = idx === 3;
+    l08Objs.push(
+      {
+        placeholder: {
+          options: {
+            name: `PH_KPI标签_Q${idx + 1}`,
+            type: "body",
+            ...span(c1, c2),
+            y: 2.4,
+            h: 0.28,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            bold: true,
+            charSpacing: 1.5,
+            color: C.accent3,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: `Q${idx + 1}`,
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_导语_Q${idx + 1}`,
+            type: "body",
+            ...span(c1, c2),
+            y: 2.68,
+            h: 0.88,
+            fontFace: FONT_MAJOR,
+            fontSize: 20,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.25,
+            margin: 0,
+          },
+          text: "里程碑标题",
+        },
+      },
+      // Node circle diameter 0.15in (rect converted to ellipse in polish_ooxml.py)
+      {
+        rect: {
+          objectName: `DECO_节点_Q${idx + 1}`,
+          x: colX(c1),
+          y: 3.675,
+          w: 0.15,
+          h: 0.15,
+          fill: { color: isKey ? C.accent2 : C.text2 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_正文_Q${idx + 1}`,
+            type: "body",
+            ...span(c1, c2),
+            y: 4.05,
+            h: 2.55,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.5,
+            margin: 0,
+          },
+          text: "阶段核心动作",
+        },
+      }
+    );
+  });
+  pres.defineSlideMaster({
+    title: LAYOUTS.L08,
+    background: { color: C.background1 },
+    objects: l08Objs,
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L09_预算人手表格 — Hero Stat Anchor cols 1-4 | Native Table cols 5-12
+  // ==========================================================================
+  pres.defineSlideMaster({
+    title: LAYOUTS.L09,
+    background: { color: C.background1 },
+    objects: [
+      ...lightChromeObjects(),
+      contentTitlePh(10),
+      {
+        line: {
+          objectName: "DECO_预算顶线",
+          ...span(1, 4),
+          y: 2.4,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_KPI数字",
+            type: "body",
+            ...span(1, 4),
+            y: 2.52,
+            h: 0.92,
+            fontFace: FONT_MAJOR,
+            fontSize: 54,
+            bold: true,
+            color: C.text2,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.0,
+            margin: 0,
+          },
+          text: "0.0",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_KPI标签",
+            type: "body",
+            ...span(1, 4),
+            y: 3.52,
+            h: 0.36,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            bold: true,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "测算核心结论",
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_预算中线",
+          ...span(1, 4),
+          y: 4.02,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_正文",
+            type: "body",
+            ...span(1, 4),
+            y: 4.18,
+            h: 2.42,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.5,
+            margin: 0,
+          },
+          text: "测算要点",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_表格",
+            type: "tbl",
+            ...span(5, 12),
+            y: 2.4,
+            h: 4.2,
+            color: C.text1,
+          },
+          text: "表格占位符",
+        },
+      },
+    ],
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L10_封底 — Dark dk2 closing anchor
+  // ==========================================================================
+  pres.defineSlideMaster({
+    title: LAYOUTS.L10,
+    background: { color: C.text2 },
+    objects: [
+      {
+        placeholder: {
+          options: {
+            name: "PH_眉标",
+            type: "body",
+            ...span(1, 8),
+            y: 0.6,
+            h: 0.3,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            bold: true,
+            charSpacing: 1.5,
+            color: C.background1,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: coverBrow,
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_标题",
+            type: "title",
+            ...span(1, 7),
+            y: 3.3,
+            h: 1.8,
+            fontFace: FONT_MAJOR,
+            fontSize: 54,
+            bold: true,
+            color: C.background1,
+            align: "left",
+            valign: "bottom",
+            lineSpacingMultiple: 1.05,
+            margin: 0,
+          },
+          text: "感谢聆听",
+        },
+      },
+      {
+        rect: {
+          objectName: "DECO_封底强调短块",
+          x: colX(1),
+          y: 5.25,
+          w: 0.6,
+          h: 0.06,
+          fill: { color: C.accent2 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_导语",
+            type: "body",
+            ...span(1, 6),
+            y: 5.4,
+            h: 0.75,
+            fontFace: FONT_MAJOR,
+            fontSize: 20,
+            color: C.background1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "封底引导语",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_正文",
+            type: "body",
+            ...span(10, 12),
+            y: 5.7,
+            h: 0.9,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            charSpacing: 0.3,
+            color: C.background1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.3,
+            margin: 0,
+          },
+          text: "联系信息占位",
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_封底反白线",
+          ...span(1, 12),
+          y: 6.9,
+          h: 0,
+          line: { color: C.background1, width: 0.5 },
+        },
+      },
+      ...darkDisclaimerObj(),
+    ],
+  });
+
+  // ==========================================================================
+  // L11_要点与引文 — Left cols 1-4 (54pt stat), Right cols 6-12 (5 rows)
+  // ==========================================================================
+  const l11Objs = [
+    ...lightChromeObjects(),
+    contentTitlePh(10),
+    {
+      placeholder: {
+        options: {
+          name: "PH_KPI数字",
+          type: "body",
+          ...span(1, 4),
+          y: 2.4,
+          h: 1.05,
+          fontFace: FONT_MAJOR,
+          fontSize: 54,
+          bold: true,
+          color: C.accent2,
+          align: "left",
+          valign: "top",
+          lineSpacingMultiple: 1.05,
+          margin: 0,
+        },
+        text: "0.0",
+      },
+    },
+    {
+      placeholder: {
+        options: {
+          name: "PH_KPI标签",
+          type: "body",
+          ...span(1, 4),
+          y: 3.6,
+          h: 1.5,
+          fontFace: FONT_MINOR,
+          fontSize: 16,
+          charSpacing: 0.3,
+          color: C.accent3,
+          align: "left",
+          valign: "top",
+          lineSpacingMultiple: 1.5,
+          margin: 0,
+        },
+        text: "指标说明",
+      },
+    },
+  ];
+  for (let i = 0; i < 5; i++) {
+    const ry = Number((2.4 + i * 0.84).toFixed(3));
+    l11Objs.push(
+      {
+        line: {
+          objectName: `DECO_要点线_${i + 1}`,
+          ...span(6, 12),
+          y: ry,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_要点指标_${i + 1}`,
+            type: "body",
+            ...span(6, 7),
+            y: Number((ry + 0.14).toFixed(3)),
+            h: 0.56,
+            fontFace: FONT_MAJOR,
+            fontSize: 20,
+            bold: true,
+            color: C.text2,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "指标值",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_要点正文_${i + 1}`,
+            type: "body",
+            ...span(8, 12),
+            y: Number((ry + 0.16).toFixed(3)),
+            h: 0.62,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "要点正文",
+        },
+      }
+    );
+  }
+  pres.defineSlideMaster({
+    title: LAYOUTS.L11,
+    background: { color: C.background1 },
+    objects: l11Objs,
+    slideNumber: lightSlideNum,
+  });
+
+  // ==========================================================================
+  // L12_通栏趋势图 — Panoramic 12-Col Chart + 3 Bottom Insight Strips
+  // ==========================================================================
+  const l12Objs = [
+    ...lightChromeObjects(),
+    contentTitlePh(10),
+    {
+      placeholder: {
+        options: {
+          name: "PH_图表",
+          type: "chart",
+          ...span(1, 12),
+          y: 2.28,
+          h: 3.12,
+          color: C.text1,
+        },
+        text: "通栏图表占位符",
+      },
+    },
+    {
+      line: {
+        objectName: "DECO_趋势底线",
+        ...span(1, 12),
+        y: 5.55,
+        h: 0,
+        line: { color: C.accent4, width: 0.5 },
+      },
+    },
+  ];
+  const stripCols = [
+    [1, 4],
+    [5, 8],
+    [9, 12],
+  ];
+  stripCols.forEach(([c1, c2], idx) => {
+    l12Objs.push(
+      {
+        placeholder: {
+          options: {
+            name: `PH_要点标签_${idx + 1}`,
+            type: "body",
+            ...span(c1, c2),
+            y: 5.7,
+            h: 0.26,
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            bold: true,
+            charSpacing: 1.5,
+            color: C.accent3,
+            align: "left",
+            valign: "top",
+            margin: 0,
+          },
+          text: "洞察维度",
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: `PH_正文_${idx + 1}`,
+            type: "body",
+            ...span(c1, c2),
+            y: 6.0,
+            h: 0.58,
+            fontFace: FONT_MINOR,
+            fontSize: 16,
+            charSpacing: 0.3,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.4,
+            margin: 0,
+          },
+          text: "趋势洞察说明",
+        },
+      }
+    );
+  });
+  pres.defineSlideMaster({
+    title: LAYOUTS.L12,
+    background: { color: C.background1 },
+    objects: l12Objs,
+    slideNumber: lightSlideNum,
+  });
+
+  return { pres, C, theme: resolvedTheme };
+}
+
+module.exports = {
+  MARGIN_L,
+  COL_W,
+  GUTTER,
+  STEP,
+  colX,
+  colEnd,
+  span,
+  LAYOUTS,
+  PRESET_THEMES,
+  FONT_MAJOR,
+  FONT_MINOR,
+  createGridPresentation,
+  applyTheme,
+};
