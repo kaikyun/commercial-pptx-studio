@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
 Stage 0 Read-Only Environment & Font Health Check for commercial-pptx-studio.
-Checks Node.js, pptxgenjs, Python packages, LibreOffice, Poppler, Fontconfig, and Source Han fonts.
+Checks Node.js, pptxgenjs (auto-resolving skill-local node_modules, CWD, and NODE_PATH),
+Python packages (auto-checking current interpreter and skill-local .venv/bin/python),
+LibreOffice, Poppler, Fontconfig, Source Han fonts, and bundled OOXML engine.
 """
 
 import importlib
@@ -10,6 +12,14 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+SKILL_DIR = Path(__file__).resolve().parent.parent
+REQUIRED_PY_PKGS = [
+    ("lxml", "lxml"),
+    ("Pillow", "PIL"),
+    ("python-pptx", "pptx"),
+    ("defusedxml", "defusedxml"),
+]
 
 
 def which_any(candidates):
@@ -20,6 +30,26 @@ def which_any(candidates):
         if found:
             return found
     return None
+
+
+def check_py_interpreter(python_exe):
+    code = (
+        "import importlib, json; "
+        "pkgs = [('lxml','lxml'),('Pillow','PIL'),('python-pptx','pptx'),('defusedxml','defusedxml')]; "
+        "res = {}; "
+        "\nfor label, mod in pkgs:\n"
+        "  try:\n"
+        "    m = importlib.import_module(mod)\n"
+        "    res[label] = getattr(m, '__version__', 'installed')\n"
+        "  except ImportError:\n"
+        "    res[label] = None\n"
+        "print(json.dumps(res))"
+    )
+    proc = subprocess.run([str(python_exe), "-c", code], capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    import json
+    return json.loads(proc.stdout.strip())
 
 
 def main():
@@ -35,36 +65,76 @@ def main():
         print("[FAIL] Node.js not found")
         ok = False
 
-    # 2. pptxgenjs (check NODE_PATH and CWD/node_modules)
+    # 2. pptxgenjs (check skill-local node_modules, CWD/node_modules, and NODE_PATH)
     pptxgen_ok = False
     if node:
         env = os.environ.copy()
-        cwd_nm = str(Path.cwd() / "node_modules")
-        if os.path.isdir(cwd_nm):
-            env["NODE_PATH"] = cwd_nm + (os.pathsep + env["NODE_PATH"] if env.get("NODE_PATH") else "")
+        search_paths = []
+        skill_nm = SKILL_DIR / "node_modules"
+        cwd_nm = Path.cwd() / "node_modules"
+        for p in (skill_nm, cwd_nm):
+            if p.is_dir():
+                search_paths.append(str(p))
+        if env.get("NODE_PATH"):
+            search_paths.append(env["NODE_PATH"])
+        if search_paths:
+            env["NODE_PATH"] = os.pathsep.join(search_paths)
+
         res = subprocess.run(
             [
                 node,
                 "-e",
-                "const fs=require('fs'),p=require('path');const r=require.resolve('pptxgenjs');let d=p.dirname(r);while(d!==p.dirname(d)){const pj=p.join(d,'package.json');if(fs.existsSync(pj)){console.log(JSON.parse(fs.readFileSync(pj,'utf8')).version);process.exit(0);}d=p.dirname(d);}console.log('installed');",
+                (
+                    "const fs=require('fs'),p=require('path');"
+                    "const r=require.resolve('pptxgenjs');"
+                    "let d=p.dirname(r),ver='installed';"
+                    "while(d!==p.dirname(d)){"
+                    "const pj=p.join(d,'package.json');"
+                    "if(fs.existsSync(pj)){ver=JSON.parse(fs.readFileSync(pj,'utf8')).version;break;}"
+                    "d=p.dirname(d);}"
+                    "console.log(ver+'|'+d);"
+                ),
             ],
-            capture_output=True, text=True, env=env
+            capture_output=True,
+            text=True,
+            env=env,
         )
-        if res.returncode == 0:
-            print(f"[PASS] pptxgenjs: v{res.stdout.strip()}")
+        if res.returncode == 0 and "|" in res.stdout:
+            ver, resolved_dir = res.stdout.strip().split("|", 1)
+            print(f"[PASS] pptxgenjs: v{ver} ({resolved_dir})")
             pptxgen_ok = True
     if not pptxgen_ok:
-        print("[WARN] pptxgenjs not resolvable in current workspace (run `npm install pptxgenjs` or set NODE_PATH)")
+        print("[FAIL] pptxgenjs not resolvable (install into workspace or skill node_modules)")
+        ok = False
 
-    # 3. Python packages
-    print(f"[INFO] Python: {sys.executable} ({sys.version.split()[0]})")
-    for pkg, mod in [("lxml", "lxml"), ("Pillow", "PIL"), ("python-pptx", "pptx")]:
+    # 3. Python packages (check current interpreter first, then fallback to skill-local .venv)
+    print(f"[INFO] Current Python: {sys.executable} ({sys.version.split()[0]})")
+    current_missing = []
+    for pkg, mod in REQUIRED_PY_PKGS:
         try:
             importlib.import_module(mod)
-            print(f"[PASS] Python package: {pkg}")
         except ImportError:
-            print(f"[FAIL] Python package missing: {pkg}")
+            current_missing.append(pkg)
+
+    skill_venv_py = SKILL_DIR / ".venv" / "bin" / "python"
+    if not current_missing:
+        for pkg, _ in REQUIRED_PY_PKGS:
+            print(f"[PASS] Python package: {pkg} (current interpreter)")
+        print(f"[INFO] Recommended Python: {sys.executable}")
+    elif skill_venv_py.exists():
+        venv_res = check_py_interpreter(skill_venv_py)
+        if venv_res and all(venv_res.get(pkg) for pkg, _ in REQUIRED_PY_PKGS):
+            for pkg, _ in REQUIRED_PY_PKGS:
+                print(f"[PASS] Python package: {pkg} v{venv_res[pkg]} (via skill .venv)")
+            print(f"[INFO] Recommended Python: {skill_venv_py}")
+        else:
+            missing_v = [pkg for pkg, _ in REQUIRED_PY_PKGS if not (venv_res or {}).get(pkg)]
+            print(f"[FAIL] Python packages missing in both current Python and skill .venv: {', '.join(missing_v)}")
             ok = False
+    else:
+        for pkg in current_missing:
+            print(f"[FAIL] Python package missing: {pkg}")
+        ok = False
 
     # 4. LibreOffice & Poppler
     soffice = which_any(["/opt/homebrew/bin/soffice", "/Applications/LibreOffice.app/Contents/MacOS/soffice", "soffice"])

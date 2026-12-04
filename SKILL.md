@@ -54,7 +54,8 @@ description: >-
 ### 阶段 A：环境快检与内容建模（按岗位参数化）
 
 1. **A0 环境与参数只读快检**（AI 自动执行）：
-   - 运行 [env_check.py](./scripts/env_check.py) 检查 `node` + `pptxgenjs`、`python` + `lxml`/`Pillow`、`soffice`、`pdftoppm`/`pdffonts` 及 `~/Library/Fonts/` 下的思源宋体/思源黑体静态版；若能力受限则立即报告并暂停。
+   - 运行 [env_check.py](./scripts/env_check.py) 检查 `node` + `pptxgenjs`、`python` + `lxml`/`Pillow`/`python-pptx`/`defusedxml`、`soffice`、`pdftoppm`/`pdffonts` 及思源宋体/思源黑体静态版；若能力受限则立即报告并暂停。
+   - **共享运行环境优先规则**：若本 Skill 目录存在共享虚拟环境 `<skill>/.venv/bin/python`，后续所有 Python 脚本（`polish_ooxml.py`、`validate.py`、`verify_deck.py`、`test_theme_swap.py`、`generate_theme_skins.py`）一律直接调用 `<skill>/.venv/bin/python`；`master_grid_lib.js` 与 `apply_theme.js` 会自动解析本 Skill 目录的 `<skill>/node_modules`（含 `pptxgenjs`），无需在目标工作区重复安装依赖。
 2. **A1 生成角色卡 → `【门禁 1：确认角色卡】`**：
    - 基于 `role_scenario` 构建虚构角色卡（行业、营收量级、团队规模、汇报对象、汇报时长、核心 3 指标），含一句话复述，暂停等待放行。
 3. **A2 梳理模块清单 → `【门禁 2：确认模块清单】`**：

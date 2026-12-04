@@ -1655,6 +1655,7 @@ function createGridPresentation(opts = {}) {
 }
 
 module.exports = {
+  pptxgen,
   MARGIN_L,
   COL_W,
   GUTTER,
