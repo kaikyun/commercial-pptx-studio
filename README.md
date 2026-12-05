@@ -4,10 +4,12 @@
 
 ## 核心特性
 
-- **参数化通用流水线**：输入如「`输出一个【产品经理季度复盘】的模板，采用【S05 Apple Keynote Bento 风】`」，自动解析岗位、风格、页数、多皮肤与免责标注开关（默认关闭）。
-- **细粒度 7 道人工确认门禁**：角色卡 → 模块清单 → 全虚构闭环验算数据底稿 → 风格与环境参数 → 逐页大纲 → 4 页样张定调 → 真机验收放行。
-- **买家真可编辑工程标准**：12 栏瑞士网格 + `L01`–`L12` 命名中文母版版式 + 语义 `PH_*` 占位符 + 100% `schemeClr` 主题色槽 + 原生内嵌 `.xlsx` 图表与三线表 + 思源宋体/黑体 CN（SIL OFL 1.1）`Hans`/`Hant` 绑定。
-- **开箱即用质量验收引擎**：内置 Apache-2.0 OOXML 主题引擎与 39 项 XSD Schema 校验器，配套 `env_check.py`、`polish_ooxml.py`、`verify_deck.py`（V01–V25）、`test_theme_swap.py`（V23/V24 一键换肤换字）与 `generate_theme_skins.py`。
+- **双轨 × 双引擎参数化流水线**：
+  - **商业数据轨道（`data_report`）**：12 栏瑞士网格 `L01`–`L12` + 全虚构闭环算术底稿 + 原生内嵌 `.xlsx` 图表与三线表；
+  - **艺术视觉轨道（`visual_art` / `hybrid`）**：**引擎 A（纯原生矢量艺术母版：包豪斯/新粗野/孟菲斯）** + **引擎 B（无文字 AI 美术底图/摄影层 + 上层 100% 原生可编辑文字与可替换图框：宋代水墨/禅意画廊/印象派油画/复古胶片）**。
+- **细粒度 7 道人工确认门禁**：角色/项目卡 → 模块/叙事节拍表 → 数据或分镜底稿 → 风格与引擎参数 → 逐页大纲 → 4 页样张定调 → 真机验收放行。
+- **买家真可编辑工程标准**：命名中文母版 + 语义 `PH_*` 占位符 + 100% `schemeClr` 主题色槽 + 思源宋体/黑体 CN（SIL OFL 1.1）`Hans`/`Hant` 绑定 + 字号红线 `≥ 12pt`，绝不压平文字。
+- **开箱即用质量验收引擎**：内置 Apache-2.0 OOXML 主题引擎与 39 项 XSD Schema 校验器，配套 `env_check.py`、`master_grid_lib.js`、`art_master_lib.js`、`polish_ooxml.py`、`verify_deck.py`（支持 `--deck-mode data_report|visual_art|hybrid`）、`test_theme_swap.py` 与 `generate_theme_skins.py`。
 
 ## 目录结构
 

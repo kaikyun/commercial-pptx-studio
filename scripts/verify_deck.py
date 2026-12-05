@@ -113,8 +113,9 @@ def layout_bg_slot(lroot):
     return bg.get("val") if bg is not None else "bg1"
 
 
-def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=None, allow_roundrect=False):
+def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=None, allow_roundrect=False, deck_mode="data_report"):
     issues = defaultdict(list)
+    is_art_mode = deck_mode in ("visual_art", "hybrid")
 
     with zipfile.ZipFile(pptx_path, "r") as z:
         names = z.namelist()
@@ -211,7 +212,7 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
             if srgbs:
                 issues["V04"].append(f"{xf}: {len(srgbs)} srgbClr found (e.g. {srgbs[0].get('val')})")
 
-            allowed_w = {6350, 9525, 19050, 28575} if is_chart else {6350, 9525}
+            allowed_w = {6350, 9525, 19050, 28575} if is_chart else ({6350, 7620, 9525, 12700, 19050, 25400, 31750} if is_art_mode else {6350, 9525})
             for ln in root.findall(f".//{A}ln"):
                 if ln.find(f"{A}noFill") is not None:
                     continue
@@ -228,14 +229,14 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                     if root.findall(f".//{C}{bad3d}"):
                         issues["V10"].append(f"{xf}: 3D chart element <c:{bad3d}>")
 
-            if not allow_roundrect:
+            if not allow_roundrect and not is_art_mode:
                 for prst in root.findall(f".//{A}prstGeom"):
                     if prst.get("prst") == "roundRect":
                         issues["V11"].append(f"{xf}: roundRect shape found")
-            if root.findall(f".//{P}pic"):
+            if not is_art_mode and root.findall(f".//{P}pic"):
                 issues["V11"].append(f"{xf}: image <p:pic> found")
 
-        if media_files:
+        if not is_art_mode and media_files:
             issues["V11"].append(f"Embedded media files found: {media_files}")
 
         for tag in ("majorFont", "minorFont"):
@@ -323,29 +324,38 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                         x, y, w, h = bb
                         x2, y2 = round(x + w, 3), round(y + h, 3)
                         is_footer = y >= 6.88
-                        if x < 0.647 or x2 > 12.687:
-                            issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside [0.667,12.667]")
-                        if is_footer:
-                            if y < 6.88 or y2 > 7.25:
-                                issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: footer y=[{y},{y2}] outside [6.90,7.225]")
+                        is_art_layout = lname.startswith("A")
+                        is_bleed_deco = nm.startswith("DECO_构成") or nm.startswith("ART_")
+                        if is_art_mode and is_art_layout:
+                            if not is_bleed_deco:
+                                if x < 0.45 or x2 > 12.88:
+                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside art safe zone")
+                                if y < 0.45 or y2 > 7.30:
+                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: y=[{y},{y2}] outside art safe zone")
                         else:
-                            if y < 0.58 or y2 > 6.62:
-                                issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: body y=[{y},{y2}] outside [0.60,6.60]")
+                            if x < 0.647 or x2 > 12.687:
+                                issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside [0.667,12.667]")
+                            if is_footer:
+                                if y < 6.88 or y2 > 7.25:
+                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: footer y=[{y},{y2}] outside [6.90,7.225]")
+                            else:
+                                if y < 0.58 or y2 > 6.62:
+                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: body y=[{y},{y2}] outside [0.60,6.60]")
 
-                        is_short_bar = nm.startswith("DECO_") and "短块" in nm
-                        is_dot = nm.startswith("DECO_节点_")
-                        is_gutter_line = nm in ("DECO_双图竖线", "DECO_矩阵竖线")
-                        if is_short_bar or is_dot:
-                            if not near_grid(x):
-                                issues["V06"].append(f"P{pnum:02d} {nm}: left x={x} not on grid")
-                        elif is_gutter_line:
-                            pass
-                        elif w == 0:
-                            if not near_grid(x):
-                                issues["V06"].append(f"P{pnum:02d} {nm}: vertical line x={x} not on grid")
-                        else:
-                            if not near_grid(x) or not near_grid(x2):
-                                issues["V06"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] not on grid")
+                            is_short_bar = nm.startswith("DECO_") and "短块" in nm
+                            is_dot = nm.startswith("DECO_节点_")
+                            is_gutter_line = nm in ("DECO_双图竖线", "DECO_矩阵竖线")
+                            if is_short_bar or is_dot:
+                                if not near_grid(x):
+                                    issues["V06"].append(f"P{pnum:02d} {nm}: left x={x} not on grid")
+                            elif is_gutter_line:
+                                pass
+                            elif w == 0:
+                                if not near_grid(x):
+                                    issues["V06"].append(f"P{pnum:02d} {nm}: vertical line x={x} not on grid")
+                            else:
+                                if not near_grid(x) or not near_grid(x2):
+                                    issues["V06"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] not on grid")
 
             body_bullet_count = 0
             for nm, txt, el in all_slide_texts:
@@ -373,7 +383,7 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                     sc = rpr.find(f"{A}solidFill/{A}schemeClr") if rpr is not None else None
                     if sc is not None:
                         cslot = sc.get("val")
-                        if cslot == "accent2" and sz_pt is not None and sz_pt < 24.0:
+                        if not is_art_mode and cslot == "accent2" and sz_pt is not None and sz_pt < 24.0:
                             issues["V18"].append(f"P{pnum:02d} {nm}: accent2 text at {sz_pt}pt < 24pt")
                         chex = theme_colors.get(cslot)
                         if chex:
@@ -385,7 +395,11 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                     l1_count += 1
 
                 if nm == "PH_标题":
-                    lines = [ln.strip() for ln in txt.split("\n") if ln.strip()]
+                    lines = [
+                        "".join(t.text or "" for t in p.findall(f".//{A}t")).strip()
+                        for p in el.findall(f".//{A}p")
+                    ]
+                    lines = [ln for ln in lines if ln]
                     if len(lines) > 2:
                         issues["V17"].append(f"P{pnum:02d} title has {len(lines)} lines (>2)")
                     for ln in lines:
@@ -396,13 +410,17 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                     paras = [x for x in paras if x]
                     if nm == "PH_正文":
                         body_bullet_count += len(paras)
+                    max_para_len = 65 if is_art_mode else 25
                     for para in paras:
-                        if len(para) > 25:
-                            issues["V17"].append(f"P{pnum:02d} {nm}: bullet len {len(para)} > 25: '{para}'")
+                        if len(para) > max_para_len:
+                            issues["V17"].append(f"P{pnum:02d} {nm}: para len {len(para)} > {max_para_len}: '{para}'")
 
                 for m in re.finditer(r"([▲▼]?)([+−]\d+(?:\.\d+)?%?)", txt):
                     if not m.group(1):
                         issues["V20"].append(f"P{pnum:02d} {nm}: delta '{m.group(2)}' missing ▲/▼")
+
+            if is_art_mode and not all_slide_texts:
+                issues["V11"].append(f"P{pnum:02d}: no native editable text runs found (possible flattened slide)")
 
             if l1_count > 1:
                 issues["V16"].append(f"P{pnum:02d}: {l1_count} L1 elements (>1)")
@@ -417,7 +435,7 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
             if not any(k in lname for k in ("封面", "封底")):
                 if not has_brow:
                     issues["V21"].append(f"P{pnum:02d}: missing PH_眉标")
-                if not has_header_line:
+                if not (is_art_mode and lname.startswith("A")) and not has_header_line:
                     issues["V21"].append(f"P{pnum:02d}: missing header line")
                 if not has_slidenum:
                     issues["V21"].append(f"P{pnum:02d}: missing slide number")
@@ -511,19 +529,21 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
             total_acc2_pixels += a2_cnt
             req_ws = 55.0 if is_cover_sec_end else 30.0
             ws_report.append((pnum, ws_pct, req_ws, a2_pct))
-            if ws_pct < req_ws:
+            if not is_art_mode and ws_pct < req_ws:
                 issues["V08"].append(f"P{pnum:02d}: whitespace {ws_pct:.1f}% < {req_ws:.0f}%")
 
         deck_acc2_pct = total_acc2_pixels / total_pixels * 100.0
-        if deck_acc2_pct > 2.0:
-            issues["V19"].append(f"Deck-wide accent2 pixel share {deck_acc2_pct:.3f}% > 2.0%")
+        max_acc2 = 12.0 if is_art_mode else 2.0
+        if deck_acc2_pct > max_acc2:
+            issues["V19"].append(f"Deck-wide accent2 pixel share {deck_acc2_pct:.3f}% > {max_acc2:.1f}%")
         print("\n--- Rendered Pixel Metrics (1920x1080) ---")
         for pnum, ws, req, a2 in ws_report:
-            print(f"  P{pnum:02d}: whitespace={ws:5.1f}% (min {req:2.0f}%) | accent2={a2:5.3f}%")
-        print(f"  Deck-wide accent2 pixel share: {deck_acc2_pct:.3f}% (max 2.0%)")
+            note = " (info: textured art mode)" if is_art_mode else f" (min {req:2.0f}%)"
+            print(f"  P{pnum:02d}: whitespace={ws:5.1f}%{note} | accent2={a2:5.3f}%")
+        print(f"  Deck-wide accent2 pixel share: {deck_acc2_pct:.3f}% (max {max_acc2:.1f}%)")
 
     print("\n=== V01–V25 Structural & Pixel Verification Summary ===")
-    print(f"Slides: {len(slide_meta)} | Charts: {chart_count_slides} | Tables: {table_count_slides} | Min explicit font: {min_sz_found/100:.1f}pt")
+    print(f"Mode: {deck_mode} | Slides: {len(slide_meta)} | Charts: {chart_count_slides} | Tables: {table_count_slides} | Media: {len(media_files)} | Min explicit font: {min_sz_found/100:.1f}pt")
     failed = 0
     for i in range(1, 26):
         code = f"V{i:02d}"
@@ -546,9 +566,10 @@ def main():
     parser.add_argument("--require-disclaimer", action="store_true", help="Require bottom-right disclaimer on all slides")
     parser.add_argument("--expected-layouts-json", help="Optional JSON list of expected layout names per slide")
     parser.add_argument("--allow-roundrect", action="store_true", help="Allow roundRect for Bento/Brutalist styles")
+    parser.add_argument("--deck-mode", choices=["data_report", "visual_art", "hybrid"], default="data_report", help="Verification track")
     args = parser.parse_args()
     exp = json.load(open(args.expected_layouts_json, encoding="utf-8")) if args.expected_layouts_json else None
-    verify(args.pptx_path, args.preview_dir, args.require_disclaimer, exp, args.allow_roundrect)
+    verify(args.pptx_path, args.preview_dir, args.require_disclaimer, exp, args.allow_roundrect, args.deck_mode)
 
 
 if __name__ == "__main__":

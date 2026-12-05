@@ -83,6 +83,25 @@ DEFAULT_LAYOUT_PH_ORDER = {
         "PH_要点标签_2", "PH_正文_2",
         "PH_要点标签_3", "PH_正文_3",
     ],
+    "A01_艺术封面": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
+    "A02_画廊大图叙事": ["PH_配图_主", "PH_眉标", "PH_标题", "PH_正文", "PH_图注"],
+    "A03_三联摄影拼贴": [
+        "PH_眉标", "PH_标题", "PH_导语",
+        "PH_配图_1", "PH_图题_1", "PH_图注_1",
+        "PH_配图_2", "PH_图题_2", "PH_图注_2",
+        "PH_配图_3", "PH_图题_3", "PH_图注_3",
+    ],
+    "A04_大留白宣言引文": ["PH_眉标", "PH_标题", "PH_正文"],
+    "A05_非对称图文画册": ["PH_眉标", "PH_标题", "PH_正文", "PH_配图_主", "PH_图注"],
+    "A06_艺术目录序言": [
+        "PH_眉标", "PH_标题", "PH_导语",
+        "PH_目录号_1", "PH_目录名_1",
+        "PH_目录号_2", "PH_目录名_2",
+        "PH_目录号_3", "PH_目录名_3",
+        "PH_目录号_4", "PH_目录名_4",
+    ],
+    "A07_色块拼贴作品展": ["PH_配图_主", "PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
+    "A08_艺术封底": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
 }
 
 AX_ORDER = [
@@ -569,7 +588,10 @@ def polish_pptx(pptx_path, chart_specs, major_font, minor_font, layout_ph_order)
                         if prst is not None:
                             prst.set("prst", "ellipse")
 
-                    if sp_name.startswith("DECO_") and any(k in sp_name for k in ("短块", "底色", "节点")):
+                    if sp_name.startswith("DECO_") and any(
+                        k in sp_name
+                        for k in ("短块", "底色", "节点", "朱砂标", "短标", "框底", "色块", "点睛条", "硬阴影", "构成主块", "构成点睛块")
+                    ):
                         spPr = sp.find(f"{P}spPr")
                         if spPr is not None:
                             ln = spPr.find(f"{A}ln")

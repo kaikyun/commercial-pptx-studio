@@ -188,3 +188,58 @@
   "accent5": "2D724F", "accent6": "A43832", "hlink": "2C4037", "folHlink": "56635D"
 }
 ```
+
+---
+
+## 三、艺术视觉风格扩展目录（A01–A06 · 双引擎 `art_master_lib.js`）
+
+> 用于 `deck_mode = visual_art` 或 `hybrid` 的品牌提案、艺术策展、作品集、发布会与人文美学模板；详细母版蓝图与无文字 AI 艺术层铁律见 [art-engine-spec.md](./art-engine-spec.md)。
+
+| 编号 | 艺术风格名称 | 推荐引擎 | 字体搭配（Major / Minor） | 核心视觉特征 | 最适场景 |
+| --- | --- | --- | --- | --- | --- |
+| **A01** | **新中式宋代水墨 · 宣纸石青画册风** | **引擎 B**（无文字水墨底图 + 原生文字） | `Source Han Serif CN` / `Source Han Sans CN` | 温润宣纸 `#F5F1E8` + 远山枯枝负空间留白 + 宋瓷石青 `#2C4A47` + 朱砂点睛 | 东方美学品牌、茶器/非遗/文旅、文化策展、国风发布会 |
+| **A02** | **包豪斯构成主义 · 原色几何海报风** | **引擎 A**（100% 纯矢量艺术母版） | `Source Han Sans CN` / `Source Han Sans CN` | 非对称大原色几何构成块 + 强对比黑线与硬边画框 + 原生图片占位符 | 品牌重塑、设计师作品集、建筑/工业创意提案 |
+| **A03** | **新粗野拼贴 Zine · 先锋实验画册风** | **引擎 A**（100% 纯矢量艺术母版） | `Source Han Sans CN` / `Source Han Sans CN` | 2pt 粗黑描边 + 45° 硬阴影色块 + 醒目荧光黄/玫红撞色拼贴 | 潮流营销、独立出版、创意工作室、黑客松路演 |
+| **A04** | **原研哉禅意画廊 · 极简光影留白风** | **引擎 B**（极简光影摄影 + 原生文字） | `Source Han Serif CN` / `Source Han Sans CN` | ≥60% 呼吸留白 + 静谧建筑/器物自然光影摄影 + 极细银灰线条 | 空间设计、极简消费品、高管理念发布、艺术展画册 |
+| **A05** | **印象派油画肌理 · 莫奈艺术画册风** | **引擎 B**（无文字油画笔触底图 + 原生文字） | `Source Han Serif CN` / `Source Han Sans CN` | 柔和灰蓝/雾绿/陶粉油画质感笔触 + 干净负空间留白 + 诗意宋体排印 | 美妆香氛、艺术教育、文旅活动、高端生活美学 |
+| **A06** | **暗房复古胶片 · 摄影画册风** | **引擎 B**（胶片纪实摄影 + 暗底原生文字） | `Source Han Serif CN` / `Source Han Sans CN` | 深炭黑底 `#161513` + 暖琥珀/陶红点睛 + 画廊三联摄影拼贴 | 摄影作品集、影视/音乐企划、先锋生活方式品牌 |
+
+### A01 · 新中式宋代水墨（`SongInkEditorial`，引擎 B 实测）
+```json
+{
+  "name": "SongInkEditorial",
+  "lt1": "F5F1E8", "dk1": "1E2224", "dk2": "2C4A47", "lt2": "EAE3D5",
+  "accent1": "2C4A47", "accent2": "B83B28", "accent3": "67635B", "accent4": "CFC7B8",
+  "accent5": "3A6B5C", "accent6": "A33224", "hlink": "2C4A47", "folHlink": "67635B"
+}
+```
+
+### A02 · 包豪斯构成主义（`BauhausConstructivist`，引擎 A）
+```json
+{
+  "name": "BauhausConstructivist",
+  "lt1": "F4F0E6", "dk1": "141414", "dk2": "1D3557", "lt2": "E6DFD1",
+  "accent1": "1D3557", "accent2": "D62828", "accent3": "524E48", "accent4": "C9C1B2",
+  "accent5": "E9B44C", "accent6": "9B2226", "hlink": "1D3557", "folHlink": "524E48"
+}
+```
+
+### A05 · 印象派油画肌理（`MonetGalleryOil`，引擎 B）
+```json
+{
+  "name": "MonetGalleryOil",
+  "lt1": "F6F5F0", "dk1": "1E262C", "dk2": "2F4858", "lt2": "E8ECE9",
+  "accent1": "3B6273", "accent2": "C97B63", "accent3": "5E6B73", "accent4": "C8D0CE",
+  "accent5": "5D8A78", "accent6": "B35A4A", "hlink": "2F4858", "folHlink": "5E6B73"
+}
+```
+
+### A06 · 暗房复古胶片（`RetroFilmEditorial`，引擎 B）
+```json
+{
+  "name": "RetroFilmEditorial",
+  "lt1": "161513", "dk1": "F3EEE4", "dk2": "24211D", "lt2": "24211D",
+  "accent1": "C4A77D", "accent2": "D95D39", "accent3": "A39B8F", "accent4": "3A352E",
+  "accent5": "6B9E78", "accent6": "C94A4A", "hlink": "C4A77D", "folHlink": "A39B8F"
+}
+```
