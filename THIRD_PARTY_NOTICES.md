@@ -16,7 +16,12 @@
    - **Source**: Distilled and adapted for 16:9 commercial PPTX templates from `google-gemini/demolab` (`gemini-frontend-design`, https://github.com/google-gemini/demolab)
    - **License**: Apache License 2.0
 
-4. **Recommended Runtime Fonts (External Prerequisite — Not Bundled)**
+4. **Design-Critique & Anti-Template Methodology (`references/anti-ai-aesthetics.md`, Section 6)**
+   - **Source**: Selected craft-review & anti-template heuristics adapted from `dickwu/apple-design-skill` (`SKILL.md`, commit `f3379ac`, https://github.com/dickwu/apple-design-skill)
+   - **License**: MIT License (Copyright (c) 2026 Peilin Wu)
+   - **Scope Boundary**: Only general MIT-licensed critique heuristics (interchangeability test, remove-one-accessory restraint, numbers-not-adjectives review format) were distilled in original wording; **zero Apple HIG guideline text, Apple fonts, or Apple trademarks/assets are included**.
+
+5. **Recommended Runtime Fonts (External Prerequisite — Not Bundled)**
    - **Source Han Serif CN (思源宋体 CN)** & **Source Han Sans CN (思源黑体 CN)** — Adobe official static OTF releases
    - **License**: SIL Open Font License 1.1 (free for personal and commercial use)
    - **Official Releases**:
