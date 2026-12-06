@@ -116,6 +116,11 @@ DLBLS_ORDER = [
     "showVal", "showCatName", "showSerName", "showPercent", "showBubbleSize",
     "separator", "showLeaderLines", "leaderLines", "extLst",
 ]
+DLBL_ORDER = [
+    "idx", "delete", "layout", "tx", "numFmt", "spPr", "txPr", "dLblPos",
+    "showLegendKey", "showVal", "showCatName", "showSerName", "showPercent",
+    "showBubbleSize", "separator", "extLst",
+]
 SER_BAR_ORDER = ["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "shape", "extLst"]
 SER_LINE_ORDER = ["idx", "order", "tx", "spPr", "marker", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "smooth", "extLst"]
 SER_PIE_ORDER = ["idx", "order", "tx", "spPr", "explosion", "dPt", "dLbls", "cat", "val", "extLst"]
@@ -504,7 +509,18 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                         otx = dl.find(f"{C}txPr")
                         if otx is not None:
                             dl.remove(otx)
-                        insert_ordered(dl, make_txpr(1200, True, txt_col), DLBLS_ORDER)
+                        insert_ordered(dl, make_txpr(1200, True, txt_col), DLBL_ORDER)
+
+    # Enforce strict OOXML CT_DLbl child ordering (idx must be first) on all <c:dLbl> nodes
+    dlbl_rank = {tag: i for i, tag in enumerate(DLBL_ORDER)}
+    for dl in root.findall(f".//{C}dLbl"):
+        children = list(dl)
+        sorted_children = sorted(children, key=lambda el: dlbl_rank.get(el.tag.split("}")[-1], 999))
+        if [el.tag for el in children] != [el.tag for el in sorted_children]:
+            for el in children:
+                dl.remove(el)
+            for el in sorted_children:
+                dl.append(el)
 
     replace_srgb_with_scheme(root, hex_to_scheme, is_chart=True)
     normalize_fonts_in_tree(root, major_font, minor_font)
@@ -629,6 +645,18 @@ def polish_pptx(pptx_path, chart_specs, major_font, minor_font, layout_ph_order)
                         bodyPr.remove(na)
                     for sp_af in list(bodyPr.findall(f"{A}spAutoFit")):
                         bodyPr.remove(sp_af)
+
+                # Strip unpopulated blocking chart/table placeholder <p:sp> overlays on slides
+                # that already contain a native <p:graphicFrame>, preventing click interception in PowerPoint/WPS.
+                if re.match(r"^ppt/slides/slide\d+\.xml$", name):
+                    spTree = root.find(f".//{P}spTree")
+                    if spTree is not None and spTree.find(f"{P}graphicFrame") is not None:
+                        for sp in list(spTree.findall(f"{P}sp")):
+                            ph = sp.find(f".//{P}ph")
+                            if ph is not None and ph.get("type") in ("chart", "tbl"):
+                                has_text = any((t.text or "").strip() for t in sp.findall(f".//{A}t"))
+                                if not has_text:
+                                    spTree.remove(sp)
 
                 data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 

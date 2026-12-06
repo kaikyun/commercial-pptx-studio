@@ -440,6 +440,15 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                 if not has_slidenum:
                     issues["V21"].append(f"P{pnum:02d}: missing slide number")
 
+            has_graphic_frame = sroot.find(f".//{P}spTree/{P}graphicFrame") is not None
+            if has_graphic_frame:
+                for sp in sroot.findall(f".//{P}spTree/{P}sp"):
+                    ph = sp.find(f".//{P}ph")
+                    if ph is not None and ph.get("type") in ("chart", "tbl"):
+                        issues["V12"].append(
+                            f"P{pnum:02d}: blocking unused placeholder '{get_shape_name(sp)}' (type={ph.get('type')}) overlaps native chart/table"
+                        )
+
             for gf in sroot.findall(f".//{P}graphicFrame"):
                 if gf.find(f".//{C}chart") is not None:
                     chart_count_slides += 1
@@ -492,6 +501,10 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
             for dc in pa.findall(f"{C}doughnutChart"):
                 if len(dc.findall(f".//{C}pt")) // 2 > 4:
                     issues["V22"].append(f"{cf}: doughnutChart > 4 sectors")
+            for dl in croot.findall(f".//{C}dLbl"):
+                tags = [el.tag.split("}")[-1] for el in dl]
+                if tags and tags[0] != "idx":
+                    issues["V22"].append(f"{cf}: <c:dLbl> child order invalid ({tags[0]} before idx), breaks PowerPoint/WPS chart editing")
 
     # Rendered PNG checks: V08 & V19
     pngs = sorted(glob.glob(os.path.join(preview_dir, "slide-*.png")),
