@@ -62,11 +62,16 @@ description: >-
    - 运行 [env_check.py](./scripts/env_check.py) 检查 `node` + `pptxgenjs`、`python` + `lxml`/`Pillow`/`python-pptx`/`defusedxml`、`soffice`、`pdftoppm`/`pdffonts` 及思源宋体/思源黑体静态版；若能力受限则立即报告并暂停。
    - **共享运行环境优先规则**：若本 Skill 目录存在共享虚拟环境 `<skill>/.venv/bin/python`，后续所有 Python 脚本（`polish_ooxml.py`、`validate.py`、`verify_deck.py`、`test_theme_swap.py`、`generate_theme_skins.py`）一律直接调用 `<skill>/.venv/bin/python`；`master_grid_lib.js`、`art_master_lib.js` 与 `apply_theme.js` 会自动解析本 Skill 目录的 `<skill>/node_modules`（含 `pptxgenjs`），无需在目标工作区重复安装依赖。
 
-### 阶段 1：先选风格、渲染引擎与版面参数（杜绝后期推倒重来）
+### 阶段 1：先选风格、渲染引擎与版面参数（主动列出全量可选风格菜单，杜绝后期推倒重来）
 
-2. **S1 选定可落地风格、双引擎与版面容量 → `【门禁 1：确认风格、引擎与版面参数】`**：
-   - 查阅 [style-catalog.md](./references/style-catalog.md)、[anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 与 [art-engine-spec.md](./references/art-engine-spec.md)，结合用户偏好先锁死 1 套本机可稳跑的风格（商业 `S01`–`S14` 或艺术 `A01`–`A06`）；
-   - 一次性向用户确认：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L12` 或 `A01`–`A08`）、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
+2. **S1 主动展示全量风格与皮肤菜单 → `【门禁 1：确认风格、引擎与版面参数】`**：
+   - 查阅 [style-catalog.md](./references/style-catalog.md)、[anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 与 [art-engine-spec.md](./references/art-engine-spec.md)；
+   - **主动呈现完整可选菜单（严禁只丢 2–3 个简单商务皮肤）**：无论用户是否已初步提到风格，均须在门禁 1 中按 **4 大派系**清晰列出全部可落地风格与皮肤供点选（用户已指定风格时，标出对应推荐项并同时提供同赛道备选皮肤）：
+     1. **商业极简 / 杂志与咨询系**：`S01` 瑞士克莱因蓝、`S02-A` 画廊冷灰钴蓝、`S02-B` 投行深翠暖铜、`S02-C` 暖纸朱砂杂志、`S03` 东方留白、`S04` 麦肯锡咨询极简；
+     2. **苹果设计风 / 科技旗舰系**：`S05` 暗调 Apple Keynote Bento、`S05-L` 亮调苹果极简产品发布 Bento（100% 商用合规思源黑体，无侵权专有字体/图标）、`S06` 深翠流金路演、`S07` 工业钴蓝 HUD、`S08` 黑金静奢峰会；
+     3. **先锋几何 / 行业清爽系**：`S09` 新粗野先锋海报、`S10` 暗盒孟菲斯波普、`S11` 包豪斯原色构成、`S12` 冰川澄蓝医疗教育、`S13` 宋锦宣纸国风、`S14` 北欧森系 ESG；
+     4. **艺术画册双引擎系（零表格画廊风）**：`A01` 新中式宋代水墨（引擎 B）、`A02` 包豪斯构成主义画册（引擎 A）、`A03` 新粗野拼贴 Zine（引擎 A）、`A04` 原研哉禅意光影画廊（引擎 B）、`A05` 莫奈印象派油画肌理（引擎 B）、`A06` 暗房复古胶片摄影（引擎 B）。
+   - 用户选定后，一次性确认并锁死：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L12` 或 `A01`–`A08`）、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
 
 ### 阶段 2：按已锁定风格匹配角色卡与带版式映射的大纲
 

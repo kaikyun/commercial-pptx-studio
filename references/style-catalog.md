@@ -12,8 +12,9 @@
 | **S02** | 独立杂志 · Monocle / 经济学人风 | 杂志极简 | `Source Han Serif CN` / `Source Han Sans CN` | 直接复用 `master_grid_lib.js`（内置 3 套皮肤） | 年终总结、经营复盘、品牌白皮书 |
 | **S03** | 东方留白 · 原研哉“空”之美学 | 杂志极简 | `Source Han Serif CN` / `Source Han Sans CN` | 直接复用 `master_grid_lib.js`（加大留白） | 消费美学、建筑空间、高管思辨 |
 | **S04** | 麦肯锡 / BCG 顶级咨询极简风 | 杂志极简 | `Source Han Sans CN` / `Source Han Sans CN` | 直接复用 `master_grid_lib.js`（结论横条+来源脚注） | 战略咨询、投行研报、商业计划书 |
-| **S05** | 暗调旗舰 · Apple Keynote Bento 风 | 暗调科技 | `Source Han Sans CN` / `Source Han Sans CN` | 动态扩展 Bento 模块母版（暗底 + `1px` 细描边） | 产品发布、SaaS 路演、AI 技术大会 |
-| **S06** | 深翠流金 · AI 与科创路演风 | 暗调科技 | `Source Han Sans CN` / `Source Han Sans CN` | 动态扩展暗底证据面板 + 顶导航母版 | 科创路演、国创赛/挑战杯、AI 融资 BP |
+| **S05** | 暗调旗舰 · Apple Keynote Bento 风 | 苹果 / 科技旗舰 | `Source Han Sans CN` / `Source Han Sans CN` | 动态扩展 Bento 模块母版（暗底 + `1px` 细描边） | 新品发布、SaaS 路演、AI 技术大会 |
+| **S05-L** | 亮调苹果极简 · 产品发布会 Bento 风 | 苹果 / 科技旗舰 | `Source Han Sans CN` / `Source Han Sans CN` | 动态扩展 Bento 模块母版（纯白+浅云灰卡片+克制蓝，零侵权字体/商标） | 消费电子/软硬件发布、产品经理复盘、极简商业方案 |
+| **S06** | 深翠流金 · AI 与科创路演风 | 苹果 / 科技旗舰 | `Source Han Sans CN` / `Source Han Sans CN` | 动态扩展暗底证据面板 + 顶导航母版 | 科创路演、国创赛/挑战杯、AI 融资 BP |
 | **S07** | 深海钴蓝 · 工业智造 HUD 风 | 暗调科技 | `Source Han Sans CN` / `Source Han Sans CN` | 动态扩展工程蓝图网格 + 遥测细线母版 | 工业智造、机器人、供应链、硬件汇报 |
 | **S08** | 黑金静奢 · 私人银行 / 峰会风 | 暗调科技 | `Source Han Serif CN` / `Source Han Sans CN` | 直接复用 `master_grid_lib.js`（全篇暗底反转） | 财富管理、集团年会、高端峰会 |
 | **S09** | 新粗野主义 · 创客先锋海报风 | 先锋创意 | `Source Han Sans CN` / `Source Han Sans CN` | 动态扩展粗黑 `2.5pt` 框 + 45° 硬偏移矢量阴影母版 | 创意提案、黑客松、年轻化营销 |
@@ -94,8 +95,18 @@
 {
   "name": "AppleKeynoteBento",
   "lt1": "090A0F", "dk1": "F5F7FA", "dk2": "161822", "lt2": "161822",
-  "accent1": "6366F1", "accent2": "F5A623", "accent3": "9CA3AF", "accent4": "2A2F42",
-  "accent5": "34D399", "accent6": "F87171", "hlink": "818CF8", "folHlink": "9CA3AF"
+  "accent1": "2997FF", "accent2": "F5A623", "accent3": "9CA3AF", "accent4": "2A2F42",
+  "accent5": "34D399", "accent6": "F87171", "hlink": "2997FF", "folHlink": "9CA3AF"
+}
+```
+
+### S05-L · 亮调苹果极简 · 产品发布会 Bento 风（商用合规：思源黑体 CN，无专有字体/图标）
+```json
+{
+  "name": "AppleLightKeynote",
+  "lt1": "FFFFFF", "dk1": "1D1D1F", "dk2": "1D1D1F", "lt2": "F5F5F7",
+  "accent1": "1D1D1F", "accent2": "0071E3", "accent3": "6E6E73", "accent4": "D2D2D7",
+  "accent5": "1E7E34", "accent6": "C9302C", "hlink": "0071E3", "folHlink": "6E6E73"
 }
 ```
 
