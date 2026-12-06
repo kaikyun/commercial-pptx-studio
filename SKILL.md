@@ -52,66 +52,71 @@ description: >-
 
 ---
 
-## 2. 端到端标准流程（双轨适配，含 7 道细粒度门禁）
+## 2. 端到端标准流程（先选风格定地基，再填内容零返工 · 6 道人工确认门禁）
 
 详细检查清单与提示词模板见 [workflow-and-gates.md](./references/workflow-and-gates.md)；艺术双引擎详见 [art-engine-spec.md](./references/art-engine-spec.md)。
 
-### 阶段 A：环境快检与内容建模（按 `deck_mode` 分流）
+### 阶段 0：环境快检（先确认本机可稳跑的引擎）
 
-1. **A0 环境与参数只读快检**（AI 自动执行）：
+1. **S0 环境与参数只读快检**（AI 自动执行）：
    - 运行 [env_check.py](./scripts/env_check.py) 检查 `node` + `pptxgenjs`、`python` + `lxml`/`Pillow`/`python-pptx`/`defusedxml`、`soffice`、`pdftoppm`/`pdffonts` 及思源宋体/思源黑体静态版；若能力受限则立即报告并暂停。
    - **共享运行环境优先规则**：若本 Skill 目录存在共享虚拟环境 `<skill>/.venv/bin/python`，后续所有 Python 脚本（`polish_ooxml.py`、`validate.py`、`verify_deck.py`、`test_theme_swap.py`、`generate_theme_skins.py`）一律直接调用 `<skill>/.venv/bin/python`；`master_grid_lib.js`、`art_master_lib.js` 与 `apply_theme.js` 会自动解析本 Skill 目录的 `<skill>/node_modules`（含 `pptxgenjs`），无需在目标工作区重复安装依赖。
-2. **A1 生成角色/项目卡 → `【门禁 1：确认角色卡】`**：
-   - `data_report`：构建虚构汇报角色卡（行业、营收量级、团队规模、汇报对象、核心 3 指标）。
-   - `visual_art` / `hybrid`：构建虚构品牌/策展/作品集项目卡（品牌/创作者定位、目标受众、核心美学意象与情绪关键词、叙事主线）。
-3. **A2 梳理模块清单 → `【门禁 2：确认模块清单】`**：
-   - `data_report`：生成结论式汇报结构（必含「问题与短板」页，避免全篇报喜）。
-   - `visual_art`：生成画册/提案的**视觉叙事节拍表**（封面意象 → 哲学宣言 → 大画幅核心展示 → 三联/非对称节奏页 → 封底，不强塞表格/KPI）。
-4. **A3 生成内容底稿 → `【门禁 3：确认底稿与逐页内容】`**：
-   - `data_report`：全虚构数据底稿 + **100% 闭环算术验算表** + 逐页草稿（涨跌必带 `▲/▼` 与 `+/−`）。
-   - `visual_art`：**视觉意象分镜稿 + 克制画廊文案**（每页极简金句/短段落 + 材质/作品图注 + 引擎 B 逐页无文字艺术层画面脚本与负空间安全区定义）；`hybrid` 则仅对穿插的数据页做算术闭环验算。
 
-### 阶段 B：风格参数、渲染引擎与逐页大纲确认
+### 阶段 1：先选风格、渲染引擎与版面参数（杜绝后期推倒重来）
 
-5. **B1 整理环境、风格与双引擎参数 → `【门禁 4：确认风格与引擎参数】`**：
-   - 查阅 [style-catalog.md](./references/style-catalog.md)、[anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 与 [art-engine-spec.md](./references/art-engine-spec.md)，确认 `deck_mode`、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、12 槽位主题色（WCAG AA ≥ 4.5:1）、双字体方案、字号阶梯（≥12pt）、母版清单、`show_disclaimer` 与命名规则，暂停等待放行。
-6. **B2 逐页大纲与版式映射 → `【门禁 5：确认逐页大纲】`**：
-   - 输出逐页版式映射（主动错开相邻页构图节奏；禁用无序 `01/02` 假序号），并选定 4 页样张页码（商业选封面+KPI+图表+表格；艺术选封面+大留白宣言+画廊大图+三联/拼贴页），暂停等待放行。
+2. **S1 选定可落地风格、双引擎与版面容量 → `【门禁 1：确认风格、引擎与版面参数】`**：
+   - 查阅 [style-catalog.md](./references/style-catalog.md)、[anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 与 [art-engine-spec.md](./references/art-engine-spec.md)，结合用户偏好先锁死 1 套本机可稳跑的风格（商业 `S01`–`S14` 或艺术 `A01`–`A06`）；
+   - 一次性向用户确认：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L12` 或 `A01`–`A08`）、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
 
-### 阶段 C：样张定调与全篇生产（双引擎一步到位）
+### 阶段 2：按已锁定风格匹配角色卡与带版式映射的大纲
 
-7. **C1 生成 4 页样张并渲染目检 → `【门禁 6：确认 4 页样张定调（最关键关卡）】`**：
+3. **S2.1 匹配角色/项目卡 → `【门禁 2：确认角色/项目卡】`**：
+   - 在已锁定风格调性与内容轨道的前提下，生成虚构角色/项目卡（`data_report` 含岗位、行业、体量、团队、汇报对象、核心 3 指标；`visual_art` / `hybrid` 含品牌/策展/作品集定位、受众、美学意象与叙事主线）+ 一句话复述，暂停等待放行。
+4. **S2.2 生成带版式映射的模块清单与逐页大纲 → `【门禁 3：确认模块清单与逐页大纲】`**：
+   - 直接基于阶段 1 已锁定的可用母版版式与单页容量规划全篇模块结构与逐页版式映射（商业轨道必含「问题与短板」页，相邻数据页主动错开构图、并行条目不用 `01/02` 假序号；艺术轨道规划视觉叙事节拍表，不强塞表格/KPI），并选定 **4 页样张页码**（商业选封面+KPI+图表+表格；艺术选封面+序目/宣言+画廊大图等），暂停等待放行。
+
+### 阶段 3：按已锁定大纲精准生成底稿与逐页文案（生成即适配）
+
+5. **S3 按大纲与版面容量生成底稿与逐页内容 → `【门禁 4：确认底稿与逐页内容】`**：
+   - 严格按门禁 3 锁定的版式与字数上限产出内容，避免冗余或溢文：
+     - `data_report`：仅针对大纲用得到的指标/图表生成 100% 虚构数据底稿 + **闭环算术验算表** + 逐页草稿（结论式标题 ≤18 字、正文 ≤5 条且每条 ≤25 字、涨跌必带 `▲/▼` 与 `+/−`）。
+     - `visual_art`：产出**视觉意象分镜稿 + 克制画廊文案**（每页极简金句/短段落 + 材质/作品图注 + 引擎 B 逐页无文字艺术层画面脚本与负空间安全区定义）。
+     - `hybrid`：视觉页走分镜稿，仅对穿插的数据页做算术闭环验算。
+   - 展示审核清单并暂停等待放行。
+
+### 阶段 4：4 页样张定调与全篇生产、校验、目检
+
+6. **S4.1 生成 4 页样张并渲染目检 → `【门禁 5：确认 4 页样张定调（最关键关卡）】`**：
    - **商业数据轨道（`vector_grid`）**：复用 [master_grid_lib.js](./scripts/master_grid_lib.js)（12 栏瑞士网格 `L01`–`L12`）。
    - **艺术视觉轨道（引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）**：复用 [art_master_lib.js](./scripts/art_master_lib.js)（8 套艺术母版 `A01`–`A08`）：
-     - 若启用**引擎 B**：按 [art-engine-spec.md](./references/art-engine-spec.md) 铁律**先逐张生成 100% 无文字艺术底图/作品图**（顺序生成避免并发限流），并**先调用看图检查确认 0 伪字/0 杂边**后再通过 `addArtBackground()` / `addArtImage()` 分层嵌入最底层；所有标题、正文、图注与页码严格留在上层原生可编辑占位符中。
+     - 若启用**引擎 B**：按 [art-engine-spec.md](./references/art-engine-spec.md) 铁律**先顺序逐张生成 100% 无文字艺术底图/作品图**，**先看图确认 0 伪字/0 杂边**后再通过 `addArtBackground()` / `addArtImage()` 分层嵌入；所有标题、正文、图注与页码严格留在上层原生可编辑占位符中。
      - 若启用**引擎 A**：使用 `vectorDecor: true` 及 `A07_色块拼贴作品展` 等纯原生矢量几何母版 + 可点击替换的图片占位符。
    - 执行「应用主题 → OOXML 精修 → XSD 校验 → PDF/PNG 渲染 → AI 逐页看图自检」完整闭环后展示样张渲染图，暂停等待放行。
-8. **C2 全篇生成与 OOXML 一步精修**（AI 自动执行）：
+7. **S4.2 全篇生成、OOXML 精修与自动/视觉全检**（AI 自动执行）：
    - 严格沿用已定调母版与引擎生成全篇 `v1.pptx`。
-   - 依次调用内嵌引擎与精修脚本：
+   - 依次调用内嵌引擎与精修/校验脚本：
      1. 写入主题：[scripts/ooxml_engine/apply_theme.js](./scripts/ooxml_engine/apply_theme.js)
      2. 精修 OOXML：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（同步写 `theme1.xml` 的 `latin`/`ea`/`Hans`/`Hant`、清空 `pitchFamily`/`charset`、全量 `srgbClr→schemeClr`、`≥12pt` 兜底、传播 `PH_*` 占位符名、图表去噪与 XSD 严序、剥离 ZIP 空目录；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
+     3. **39 项 OOXML XSD 校验**：`<skill>/.venv/bin/python <skill>/scripts/ooxml_engine/office/validate.py <out.pptx>`
+     4. **PDF 转换（macOS Apple Silicon 必带 `FONTCONFIG_FILE`；若运行环境启用了命令沙箱，仅对本条命令解除沙箱隔离）**：
+        ```bash
+        FONTCONFIG_FILE=/opt/homebrew/etc/fonts/fonts.conf /opt/homebrew/bin/soffice \
+          -env:UserInstallation=file:///tmp/lo_studio_run --headless --norestore --nofirststartwizard \
+          --convert-to pdf --outdir <preview_dir> <out.pptx>
+        ```
+     5. **字体核验与精确 1920×1080 转图**：
+        ```bash
+        /opt/homebrew/bin/pdffonts <preview_dir>/<name>.pdf
+        /opt/homebrew/bin/pdftoppm -png -scale-to-x 1920 -scale-to-y 1080 <preview_dir>/<name>.pdf <preview_dir>/slide
+        ```
+     6. **自动结构 + 像素全检**：运行 [scripts/verify_deck.py](./scripts/verify_deck.py)（艺术轨道加 `--deck-mode visual_art`，混合加 `--deck-mode hybrid`；默认不要求右下角免责标注，开启时传 `--require-disclaimer`）与 [scripts/test_theme_swap.py](./scripts/test_theme_swap.py)（纯矢量模式验证 V23/V24 一键换色换字）。
+     7. **AI 逐页目检**：调用当前工具的图片查看/多模态读取能力逐张审阅全部 1920×1080 PNG，对照 [anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 10 项清单与「工作室级审稿自检三问」；若有任何瑕疵，全篇问题改母版、单页问题改单页，递增保存为 `v2/v3…` 重验直至全通过。
 
-### 阶段 D：自动全检、逐页目检与多皮肤交付
+### 阶段 5：多皮肤衍生、真机验收与终稿归档
 
-9. **D1 校验、渲染与视觉闭环修复**（AI 自动执行）：
-   - **39 项 OOXML XSD 校验**：`<skill>/.venv/bin/python <skill>/scripts/ooxml_engine/office/validate.py <out.pptx>`
-   - **PDF 转换（macOS Apple Silicon 必带 `FONTCONFIG_FILE`；若运行环境启用了命令沙箱，仅对本条命令解除沙箱隔离）**：
-     ```bash
-     FONTCONFIG_FILE=/opt/homebrew/etc/fonts/fonts.conf /opt/homebrew/bin/soffice \
-       -env:UserInstallation=file:///tmp/lo_studio_run --headless --norestore --nofirststartwizard \
-       --convert-to pdf --outdir <preview_dir> <out.pptx>
-     ```
-   - **字体核验与精确 1920×1080 转图**：
-     ```bash
-     /opt/homebrew/bin/pdffonts <preview_dir>/<name>.pdf
-     /opt/homebrew/bin/pdftoppm -png -scale-to-x 1920 -scale-to-y 1080 <preview_dir>/<name>.pdf <preview_dir>/slide
-     ```
-   - **自动结构 + 像素全检**：运行 [scripts/verify_deck.py](./scripts/verify_deck.py)（艺术轨道加 `--deck-mode visual_art`，混合加 `--deck-mode hybrid`；默认不要求右下角免责标注，开启时传 `--require-disclaimer`）与 [scripts/test_theme_swap.py](./scripts/test_theme_swap.py)（纯矢量模式验证 V23/V24 一键换色换字）。
-   - **AI 逐页目检**：调用当前工具的图片查看/多模态读取能力逐张审阅全部 1920×1080 PNG，对照 [anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 10 项清单；若有任何瑕疵，全篇问题改母版、单页问题改单页，递增保存为 `v2/v3…` 重验直至全通过。
-10. **D2 多皮肤衍生（按需）与交付归档 → `【门禁 7：真机验收与终稿放行】`**：
-    - 若需多皮肤，运行 [scripts/generate_theme_skins.py](./scripts/generate_theme_skins.py) 仅替换 `theme1.xml` 衍生皮肤并复检。
-    - 交付 PPTX、PDF、1920×1080 PNG、版本记录、自检报告、底图来源说明（引擎 B 时）与开源字体官方下载链接，明确提醒用户在真实 PowerPoint / WPS 与无思源字体环境实测，硬暂停等待终稿放行。
+8. **S5 多皮肤衍生（按需）与交付归档 → `【门禁 6：真机验收与终稿放行】`**：
+   - 若需多皮肤，运行 [scripts/generate_theme_skins.py](./scripts/generate_theme_skins.py) 仅替换 `theme1.xml` 衍生皮肤并复检。
+   - 交付 PPTX、PDF、1920×1080 PNG、版本记录、自检报告、底图来源说明（引擎 B 时）与开源字体官方下载链接，明确提醒用户在真实 PowerPoint / WPS 与无思源字体环境实测，硬暂停等待终稿放行。
 
 ---
 
