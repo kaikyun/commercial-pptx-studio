@@ -648,15 +648,47 @@ def polish_pptx(pptx_path, chart_specs, major_font, minor_font, layout_ph_order)
 
                 # Strip unpopulated blocking chart/table placeholder <p:sp> overlays on slides
                 # that already contain a native <p:graphicFrame>, preventing click interception in PowerPoint/WPS.
+                # Note: PptxGenJS drops type="tbl" when serializing <p:ph>, emitting a typeless <p:ph idx="..."/>,
+                # so we match type in ("chart", "tbl", None), PH_图表/PH_表格 names, OR geometric overlap with any graphicFrame.
                 if re.match(r"^ppt/slides/slide\d+\.xml$", name):
                     spTree = root.find(f".//{P}spTree")
-                    if spTree is not None and spTree.find(f"{P}graphicFrame") is not None:
+                    gframes = spTree.findall(f"{P}graphicFrame") if spTree is not None else []
+                    if gframes:
+                        def _bbox_emu(el):
+                            xf = el.find(f"{P}xfrm")
+                            if xf is None:
+                                xf = el.find(f".//{A}xfrm")
+                            if xf is None:
+                                return None
+                            off, ext = xf.find(f"{A}off"), xf.find(f"{A}ext")
+                            if off is None or ext is None:
+                                return None
+                            x, y = int(off.get("x", 0)), int(off.get("y", 0))
+                            cx, cy = int(ext.get("cx", 0)), int(ext.get("cy", 0))
+                            return (x, y, x + cx, y + cy) if cx > 0 and cy > 0 else None
+
+                        gf_bboxes = [b for b in (_bbox_emu(gf) for gf in gframes) if b is not None]
                         for sp in list(spTree.findall(f"{P}sp")):
                             ph = sp.find(f".//{P}ph")
-                            if ph is not None and ph.get("type") in ("chart", "tbl"):
-                                has_text = any((t.text or "").strip() for t in sp.findall(f".//{A}t"))
-                                if not has_text:
-                                    spTree.remove(sp)
+                            if ph is None:
+                                continue
+                            ph_type = ph.get("type")
+                            if ph_type in ("sldNum", "dt", "ftr", "hdr"):
+                                continue
+                            has_text = any((t.text or "").strip() for t in sp.findall(f".//{A}t"))
+                            if has_text:
+                                continue
+                            cnv = sp.find(f".//{P}cNvPr")
+                            sp_name = cnv.get("name", "") if cnv is not None else ""
+                            sp_box = _bbox_emu(sp)
+                            overlaps_gf = bool(
+                                sp_box and any(
+                                    sp_box[0] < gb[2] and gb[0] < sp_box[2] and sp_box[1] < gb[3] and gb[1] < sp_box[3]
+                                    for gb in gf_bboxes
+                                )
+                            )
+                            if ph_type in ("chart", "tbl", None) or sp_name.startswith(("PH_图表", "PH_表格")) or overlaps_gf:
+                                spTree.remove(sp)
 
                 data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 

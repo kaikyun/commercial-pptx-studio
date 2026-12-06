@@ -440,13 +440,43 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                 if not has_slidenum:
                     issues["V21"].append(f"P{pnum:02d}: missing slide number")
 
-            has_graphic_frame = sroot.find(f".//{P}spTree/{P}graphicFrame") is not None
-            if has_graphic_frame:
+            gframes = sroot.findall(f".//{P}spTree/{P}graphicFrame")
+            if gframes:
+                def _bbox_emu(el):
+                    xf = el.find(f"{P}xfrm")
+                    if xf is None:
+                        xf = el.find(f".//{A}xfrm")
+                    if xf is None:
+                        return None
+                    off, ext = xf.find(f"{A}off"), xf.find(f"{A}ext")
+                    if off is None or ext is None:
+                        return None
+                    x, y = int(off.get("x", 0)), int(off.get("y", 0))
+                    cx, cy = int(ext.get("cx", 0)), int(ext.get("cy", 0))
+                    return (x, y, x + cx, y + cy) if cx > 0 and cy > 0 else None
+
+                gf_bboxes = [b for b in (_bbox_emu(gf) for gf in gframes) if b is not None]
                 for sp in sroot.findall(f".//{P}spTree/{P}sp"):
                     ph = sp.find(f".//{P}ph")
-                    if ph is not None and ph.get("type") in ("chart", "tbl"):
+                    if ph is None:
+                        continue
+                    ph_type = ph.get("type")
+                    if ph_type in ("sldNum", "dt", "ftr", "hdr"):
+                        continue
+                    has_text = any((t.text or "").strip() for t in sp.findall(f".//{A}t"))
+                    if has_text:
+                        continue
+                    sp_name = get_shape_name(sp)
+                    sp_box = _bbox_emu(sp)
+                    overlaps_gf = bool(
+                        sp_box and any(
+                            sp_box[0] < gb[2] and gb[0] < sp_box[2] and sp_box[1] < gb[3] and gb[1] < sp_box[3]
+                            for gb in gf_bboxes
+                        )
+                    )
+                    if ph_type in ("chart", "tbl", None) or sp_name.startswith(("PH_图表", "PH_表格")) or overlaps_gf:
                         issues["V12"].append(
-                            f"P{pnum:02d}: blocking unused placeholder '{get_shape_name(sp)}' (type={ph.get('type')}) overlaps native chart/table"
+                            f"P{pnum:02d}: blocking unused placeholder '{sp_name}' (type={ph_type}, overlap={overlaps_gf}) overlaps native chart/table"
                         )
 
             for gf in sroot.findall(f".//{P}graphicFrame"):

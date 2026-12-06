@@ -35,7 +35,7 @@
 2. **填充图形传 `line: { width: 0 }` 反生成 `1pt` 边框**：`pptxgenjs` 将 `0` 视作 falsy 而默认回退为 `1pt`（`w="12700"`）。填充色块/短块一律**不传 `line` 属性**，并由 `polish_ooxml.py` 强制写入 `<a:ln><a:noFill/></a:ln>`。
 3. **`addTable` 的 `margin` 单位是 pt 而非 inch**：`0.06in = 4.3pt`、`0.08in = 5.8pt`；同时在 `polish_ooxml.py` 中对 `<a:tcPr>` 统一写入精确 EMU（`marL="73152" marR="73152" marT="54864" marB="54864"`）。
 4. **占位符 `<p:cNvPr name="..."/>` 被 PptxGenJS 写成 `Text 0`**：须由 `polish_ooxml.py` 根据版式顺序映射表将语义名称（`PH_眉标`、`PH_标题`、`PH_正文`、`PH_页码` 等）同步回写至 `slideLayout*.xml` 与 `slide*.xml`。
-5. **母版预置未绑定 `type="chart"`/`"tbl"` 占位符会遮挡原生图表导致无法点击编辑**：在 `defineSlideMaster` 中定义了 `PH_图表` / `PH_表格` 占位符但页内用坐标 `addChart`/`addTable` 添加对象时，PptxGenJS 会在 `<p:graphicFrame>` 正上方残留一层同尺寸透明 `<p:sp>` 拦截鼠标点击（真机 PowerPoint/WPS 表现为图表/表格不可编辑）。解法：不在母版预置未绑定图表/表格占位符，且 `polish_ooxml.py` 现已自动剥离含 `<p:graphicFrame>` 页上的空白 `chart`/`tbl` 占位符、`verify_deck.py` V12 自动拦截。
+5. **母版预置未绑定 `PH_图表`/`PH_表格` 占位符会遮挡原生对象导致无法点击编辑（含 PptxGenJS 丢弃 `type="tbl"` 陷阱）**：在 `defineSlideMaster` 中定义了 `PH_图表` / `PH_表格` 占位符但页内用坐标 `addChart`/`addTable` 添加对象时，PptxGenJS 会在 `<p:graphicFrame>` 正上方残留一层同尺寸透明 `<p:sp>` 拦截鼠标点击；且 PptxGenJS v4 序列化 `type: "tbl"` 时会直接丢弃 `type` 属性，输出无类型的 `<p:ph idx="..."/>`。解法：不在母版预置未绑定图表/表格占位符；同时 `polish_ooxml.py` 与 `verify_deck.py`（V12）均已升级为按 `type in ("chart", "tbl", None)`、`PH_图表`/`PH_表格` 前缀及**与 `<p:graphicFrame>` 几何重叠**三重规则自动剥离与拦截。
 
 ## 4. OOXML XSD 校验与图表细节
 - **空 ZIP 目录项**：`JSZip`（`apply_theme.js`）会写出空目录项触发 `validate.py` 告警，重打包 ZIP 时务必跳过 `item.is_dir()`。
