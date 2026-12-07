@@ -51,7 +51,7 @@ description: >-
 | `role_scenario` | 目标岗位、所属行业与汇报/展示场景（必填） | 若仅给岗位未给场景，默认「向管理层做年度/季度总结汇报」 |
 | `deck_mode` | 内容轨道：`data_report`（商业数据汇报）/ `visual_art`（艺术画册·品牌提案·策展·作品集）/ `hybrid`（视觉叙事+少量核心数据） | 按岗位与风格自动路由：经营/销售/财务复盘 → `data_report`；品牌/策展/作品集/艺术风 → `visual_art`；发布会/融资路演 → `hybrid` |
 | `render_engine` | 视觉渲染引擎：`vector_grid`（12 栏商业网格 `master_grid_lib.js`）/ `vector_art`（**引擎 A** 纯矢量艺术母版 `art_master_lib.js`）/ `art_layer_hybrid`（**引擎 B** 无文字艺术图层 + 原生可编辑文字层 `art_master_lib.js`） | 按风格自动匹配：商业报告 → `vector_grid`；包豪斯/新粗野/孟菲斯 → `vector_art`；宋代水墨/禅意画廊/印象派油画/胶片画册 → `art_layer_hybrid` |
-| `style_id` | 商业风格 `S01`–`S14` 或艺术风格 `A01`–`A06`（详见 [style-catalog.md](./references/style-catalog.md)） | 商业默认 `S02-A`（画廊冷灰钴蓝）；艺术默认 `A01`（新中式宋代水墨） |
+| `style_id` | 商业风格 `S01`–`S14` 或艺术风格 `A01`–`A06`（详见 [style-catalog.md](./references/style-catalog.md)） | **无固定默认**：未指定时，按 `role_scenario` 与行业气质从 4 大派系中动态挑选 **3 个差异化风格**（如 1 浅色极简 + 1 深色旗舰/路演 + 1 行业/先锋特色）供用户点选，**严禁每次习惯性默认首推 `S02-A`** |
 | `slide_count` | 模板总页数 | 商业默认 `16` 页；艺术画册/作品集默认 `10–14` 页（风格确认后先出 `1` 页代表性样版定调） |
 | `skin_variants` | 是否基于同一 `schemeClr` 骨架衍生多套主题皮肤 | 默认 `1` 套主皮肤；可按指令追加 2–3 套 |
 | `transition` | 原生页面切换：`none` / `fade` / `morph`（平滑切换，自动附 `mc:Fallback` 淡出）/ `push` | 默认 `none`；苹果风 `S05/S05-L`、路演风 `S06/S08` 推荐 `morph` |
@@ -59,6 +59,7 @@ description: >-
 | `include_notes` | 是否为每页写入原生演讲者备注（含「汇报话术示例 + 买家修改提示」） | 默认 `true`（通过 `addSlideNotes()` 写入，`verify_deck.py --require-notes` 可强检） |
 | `use_icons` | 是否在卡片与逻辑图解页按需启用 32 个纯原生几何矢量图标（全绑 `schemeClr`） | 默认 `true`（按需启用）；用户可在门禁 1 显式关闭 |
 | `brand_source` | 可选：参考旧 `.pptx`/截图（`.png`/`.jpg`/`.webp`）/`.pdf`（自动提炼 WCAG 12 槽位品牌色与字体审计）或业务源文档（`.docx/.xlsx/.csv/.pdf/.pptx/.md`） | 留空走从零创作；门禁 1 主动提示可传入，传入后先运行 `extract_brand_profile.py` / `ingest_source.py` |
+| `figma_mode` | 可选 Figma 上游协同：`none`（默认纯本地）/ `from_url`（读 Figma 链接提炼精准色值与网格）/ `draft_in_figma`（AI 在 Figma 建 1 页可视样版供你拖拽微调再转 `.pptx`） | 默认 **`none`**（不依赖 Figma）；启用时按 [figma-bridge-spec.md](./references/figma-bridge-spec.md) 执行 |
 | `show_disclaimer` | 是否每页右下角显示「示例数据/内容，请替换」 | **`false`（默认关闭）**；用户明确要求时开启 |
 | `output_dir` | 输出目录与命名 | `<workspace>/outputs/<角色简称>_<风格简称>_v1.pptx` |
 
@@ -88,7 +89,7 @@ description: >-
 
 2. **S1 主动展示全量风格与皮肤菜单 → `【门禁 1：确认风格、引擎与版面参数】`**：
    - 查阅 [style-catalog.md](./references/style-catalog.md)、[anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 与 [art-engine-spec.md](./references/art-engine-spec.md)；
-   - **主动呈现完整可选菜单（严禁只丢 2–3 个简单商务皮肤）**：无论用户是否已初步提到风格，均须在门禁 1 中按 **4 大派系**清晰列出全部可落地风格与皮肤供点选（用户已指定风格时，标出对应推荐项并同时提供同赛道备选皮肤）：
+   - **主动呈现完整可选菜单 + 按场景动态推荐 3 个不同派系（严禁只丢 2–3 个简单商务皮肤，也严禁每次习惯性首推 `S02-A`）**：无论用户是否已初步提到风格，均须在门禁 1 中按 **4 大派系**清晰列出全部可落地风格与皮肤供点选；若用户未指定风格，须结合其岗位/行业场景从**不同派系**动态挑出 **3 个气质差异明显的推荐项**并简述理由（用户已指定风格时，标出对应风格并附 2 个同赛道备选皮肤）：
      1. **商业极简 / 杂志与咨询系**：`S01` 瑞士克莱因蓝、`S02-A` 画廊冷灰钴蓝、`S02-B` 投行深翠暖铜、`S02-C` 暖纸朱砂杂志、`S03` 东方留白、`S04` 麦肯锡咨询极简；
      2. **苹果设计风 / 科技旗舰系**：`S05` 暗调 Apple Keynote Bento、`S05-L` 亮调苹果极简产品发布 Bento（100% 商用合规思源黑体，无侵权专有字体/图标）、`S06` 深翠流金路演、`S07` 工业钴蓝 HUD、`S08` 黑金静奢峰会；
      3. **先锋几何 / 行业清爽系**：`S09` 新粗野先锋海报、`S10` 暗盒孟菲斯波普、`S11` 包豪斯原色构成、`S12` 冰川澄蓝医疗教育、`S13` 宋锦宣纸国风、`S14` 北欧森系 ESG；
@@ -96,10 +97,10 @@ description: >-
    - **门禁 1 主动提示的增强选项与素材入口**（不新增门禁，随确认单一并展示）：
      - **动效选项**：页面切换（`none` 无 / `fade` 淡出 / `morph` 平滑切换 / `push` 推进）+ 轻量入场动画（`none` 无 / `fade_in(auto)` 自动渐显 / `fade_in(click)` 点击渐显）；
      - **视觉与交付增强**：逐页原生演讲者备注（默认开启：汇报话术示例 + 买家修改提示）+ 卡片/图解原生矢量图标（默认按需启用，32 个全绑 `schemeClr` 纯原生图标）；
-     - **外部素材接入提示（可选）**：主动提示用户“如手头有参考旧 `.pptx` / 参考截图（`.png`/`.jpg`）/ 参考 `.pdf`（自动提炼 WCAG 12 槽位主题色并审计字体合规），或 `.docx`/`.xlsx`/`.csv`/`.pdf`/`.md` 业务资料，现在也可直接发我接入”。
-   - 用户选定后，一次性确认并锁死：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1；若用户提供旧 `.pptx`/参考截图/参考 `.pdf`，先运行 `scripts/extract_brand_profile.py` 提炼品牌色与字体审计报告）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L13` 或 `A01`–`A08`）、页面切换与轻量入场动画、逐页演讲者备注与原生矢量图标开关、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
+     - **外部素材与 Figma 协同提示（可选，默认纯本地不启用）**：主动提示用户“① 如手头有参考旧 `.pptx` / 参考截图（`.png`/`.jpg`）/ 参考 `.pdf` 或 `.docx`/`.xlsx`/`.csv`/`.pdf`/`.md` 业务资料，可直接发我接入；② 如想借 **Figma** 提炼精准版式色盘或可视化微调样版，可选填 `from_url`（发 Figma 链接）或 `draft_in_figma`（让 AI 先在 Figma 建 1 页样版供鼠标微调），不选则默认纯本地执行”。
+   - 用户选定后，一次性确认并锁死：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、`figma_mode`（默认 `none`；若选 `from_url` 则先按 [figma-bridge-spec.md](./references/figma-bridge-spec.md) 读取色值与网格比例，严禁搬运版权文案/素材）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1；若用户提供旧 `.pptx`/参考截图/参考 `.pdf`，先运行 `scripts/extract_brand_profile.py` 提炼品牌色与字体审计报告）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L13` 或 `A01`–`A08`）、页面切换与轻量入场动画、逐页演讲者备注与原生矢量图标开关、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
 3. **S1.2 单页样版先行制作与确认 → `【门禁 2：单页样版确认（强制卡点，直接替代原 4 页样张）】`**：
-   - 用户选定风格后，**严禁直接生成整套 PPT**；必须先构建、精修、XSD 校验（可先用 `verify_deck.py --stage early` 秒级预检结构）并渲染 **1 页最具代表性的样版页**（交付可编辑单页 `.pptx` + `1920×1080` PNG 预览图，完整体现该风格的网格/构图、12 槽位配色、字体层级与排版质感）。
+   - 用户选定风格后，**严禁直接生成整套 PPT**；若门禁 1 启用了 `figma_mode = draft_in_figma`，先按 [figma-bridge-spec.md](./references/figma-bridge-spec.md) 在 Figma 中创建 1 页 `1920×1080` 可视化样版供用户拖拽微调，待用户确认后再读回精确坐标编译。随后构建、精修、XSD 校验（可先用 `verify_deck.py --stage early` 秒级预检结构）并渲染 **1 页最具代表性的原生样版页**（交付可编辑单页 `.pptx` + `1920×1080` PNG 预览图，完整体现该风格的网格/构图、12 槽位配色、字体层级与排版质感）。
    - 展示单页样版后**必须硬暂停**，等待用户明确回复 **「样版通过」**（或等价明确确认）；若用户提出调整意见，仅修改该单页样版并递增版本重新提交确认，未获放行不得进入下一步。
 4. **S1.3 门禁模式二选一询问 → `【门禁 3：选择后续门禁模式（强制卡点）】`**：
    - 单页样版获用户明确通过后，AI **必须先停下并明确询问用户**后续流程采用哪种门禁模式，收到明确选择后再继续执行：
@@ -173,5 +174,6 @@ description: >-
 - **视觉美学与「去 AI 味」设计参考**：[references/anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md)
 - **12 栏商业网格、原生图表/三线表、9 种逻辑/咨询图解原子与 V01–V26 验收标准**：[references/grid-and-chart-spec.md](./references/grid-and-chart-spec.md)
 - **OOXML 中文、原生切换/备注与 macOS 渲染避坑手册**：[references/ooxml-pitfalls.md](./references/ooxml-pitfalls.md)
+- **Figma 上游协同规范（可选：读链接 / 可视样版微调）**：[references/figma-bridge-spec.md](./references/figma-bridge-spec.md)
 - **扩展工具脚本**：[scripts/diagram_atoms.js](./scripts/diagram_atoms.js)（9 种逻辑/咨询图解原子 + 演讲者备注）、[scripts/icon_registry.js](./scripts/icon_registry.js)（32 个纯原生几何矢量图标）、[scripts/extract_brand_profile.py](./scripts/extract_brand_profile.py)（旧 PPT / 参考截图 / PDF 配色提炼）、[scripts/ingest_source.py](./scripts/ingest_source.py)（多格式源文档转 Markdown）、[scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py)（全套高清缩略图拼图总览 / 商品展示长图）
 - **第三方开源协议声明**：[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)
