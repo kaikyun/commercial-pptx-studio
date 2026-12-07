@@ -6,20 +6,50 @@ Python packages (auto-checking current interpreter and skill-local .venv/bin/pyt
 LibreOffice, Poppler, Fontconfig, Source Han fonts, and bundled OOXML engine.
 """
 
+import argparse
 import importlib
+import json
 import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
+STATE_FILE = SKILL_DIR / ".local" / "user_profile.json"
 REQUIRED_PY_PKGS = [
     ("lxml", "lxml"),
     ("Pillow", "PIL"),
     ("python-pptx", "pptx"),
     ("defusedxml", "defusedxml"),
 ]
+
+
+def load_user_state():
+    if not STATE_FILE.exists():
+        return {"schema_version": 1, "env_check": {"completed": False}, "copyright": {"configured": False}}
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    return {"schema_version": 1, "env_check": {"completed": False}, "copyright": {"configured": False}}
+
+
+def persist_env_ready(summary):
+    state = load_user_state()
+    state["schema_version"] = 1
+    state.setdefault("copyright", {"configured": False})
+    state["env_check"] = {
+        "completed": True,
+        "result": "READY",
+        "checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "summary": summary,
+    }
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def which_any(candidates):
@@ -53,8 +83,23 @@ def check_py_interpreter(python_exe):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="One-time environment & font check for commercial-pptx-studio.")
+    parser.add_argument("--force", action="store_true", help="Force re-running environment check even if already verified")
+    args = parser.parse_args()
+
+    if not args.force:
+        state = load_user_state()
+        env_info = state.get("env_check", {})
+        if env_info.get("completed") and env_info.get("result") == "READY":
+            checked_at = env_info.get("checked_at", "previous run")
+            print("=== commercial-pptx-studio Environment Check ===")
+            print(f"[SKIP] Already verified on {checked_at} ({STATE_FILE}). Pass --force to re-check.")
+            print("Result: READY")
+            sys.exit(0)
+
     print("=== commercial-pptx-studio Environment Check ===")
     ok = True
+    summary = {}
 
     # 1. Node.js
     node = which_any(["/opt/homebrew/bin/node", "/usr/local/bin/node", "node"])
@@ -174,6 +219,15 @@ def main():
         ok = False
 
     print("Result:", "READY" if ok else "MISSING REQUIRED PREREQUISITES")
+    if ok:
+        summary["node"] = node
+        summary["soffice"] = soffice
+        summary["recommended_python"] = str(skill_venv_py if (current_missing and skill_venv_py.exists()) else sys.executable)
+        try:
+            persist_env_ready(summary)
+            print(f"[INFO] Saved one-time env_check state to {STATE_FILE} (subsequent runs will skip re-checking).")
+        except OSError as exc:
+            print(f"[WARN] Could not persist env_check state to {STATE_FILE}: {exc}")
     sys.exit(0 if ok else 1)
 
 

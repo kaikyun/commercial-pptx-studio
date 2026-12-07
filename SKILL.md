@@ -63,10 +63,20 @@ description: >-
 
 详细检查清单与提示词模板见 [workflow-and-gates.md](./references/workflow-and-gates.md)；艺术双引擎详见 [art-engine-spec.md](./references/art-engine-spec.md)。
 
-### 阶段 0：环境快检（先确认本机可稳跑的引擎）
+### 阶段 0：首次运行一次性初始化（环境检查 + 版权声明登记，仅首次执行一次）
 
-1. **S0 环境与参数只读快检**（AI 自动执行）：
-   - 运行 [env_check.py](./scripts/env_check.py) 检查 `node` + `pptxgenjs`、`python` + `lxml`/`Pillow`/`python-pptx`/`defusedxml`、`soffice`、`pdftoppm`/`pdffonts` 及思源宋体/思源黑体静态版；若能力受限则立即报告并暂停。
+1. **S0 读取本地持久化状态（`<skill>/.local/user_profile.json`，已加 `.gitignore` 绝不入库）**：
+   - 运行 `<skill>/.venv/bin/python <skill>/scripts/user_state.py status`（若尚未建 `.venv` 则用系统 `python3`）查看本机是否已完成两项一次性初始化：
+   - **① 一次性环境检查（仅安装后首次运行执行一次）**：
+     - 若 `env_check_completed == false`：运行 [env_check.py](./scripts/env_check.py) 检查 `node` + `pptxgenjs`、`python` + `lxml`/`Pillow`/`python-pptx`/`defusedxml`、`soffice`、`pdftoppm`/`pdffonts` 及思源宋体/思源黑体静态版；通过后脚本自动写入 `env_check.completed = true`（若受沙箱限制写入 `<skill>/.local/` 失败，须提示申请放行写入以持久化状态）；若能力受限则立即报告并暂停。
+     - 若 `env_check_completed == true`：**直接跳过环境检查，不再重复执行**（仅当用户显式要求重新检查，或后续构建/渲染实际报错缺失工具时，再执行 `env_check.py --force`）。
+   - **② 一次性【版权声明与使用授权】登记（仅安装后首次运行填写一次）**：
+     - 若 `copyright_configured == false`：**在进入风格选择前必须先暂停一次**，请用户一次性填写以下 3 项版权与授权参数（完整声明模板见 [workflow-and-gates.md](./references/workflow-and-gates.md)）：
+       1. `[作者名/店铺名]`（署名主体）
+       2. `© 20XX`（版权年份，如 `2026`）
+       3. 第 2 条「购买者可以」中**是否保留**「在对客户的交付中使用修改后的成品」（是 / 否）
+     - 收到用户回复后，调用 `<skill>/.venv/bin/python <skill>/scripts/user_state.py set-copyright --author "<作者名/店铺名>" --year "<年份>" --allow-client-delivery <true|false>` 持久化保存到 `<skill>/.local/user_profile.json`。
+     - 若 `copyright_configured == true`：**直接自动复用已保存配置，严禁再次询问或要求重复填写**（除非用户主动提出修改）。
    - **共享运行环境优先规则**：若本 Skill 目录存在共享虚拟环境 `<skill>/.venv/bin/python`，后续所有 Python 脚本（`polish_ooxml.py`、`validate.py`、`verify_deck.py`、`test_theme_swap.py`、`generate_theme_skins.py`）一律直接调用 `<skill>/.venv/bin/python`；`master_grid_lib.js`、`art_master_lib.js` 与 `apply_theme.js` 会自动解析本 Skill 目录的 `<skill>/node_modules`（含 `pptxgenjs`），无需在目标工作区重复安装依赖。
 
 ### 阶段 1：先选风格 → 单页样版先行确认 → 门禁模式二选一（强制前置卡点）
@@ -133,7 +143,7 @@ description: >-
 10. **S5.2 终稿结项：自动整理交付包并弹出 macOS 系统保存窗口**：
     - **触发条件（严禁提前触发）**：**仅限**在用户明确回复确认最终成品通过、且明确表示结束项目（如「确认通过，结束项目」）后触发；未收到明确结项指令前严禁拉起保存窗口。
       > **与选项 B 衔接规则**：选项 B 自动在工作区完成成品交付与临时产物清理，但严禁提前弹窗；仍须等待用户明确回复确认最终成品通过且结束项目后，才触发 `S5.2` 交付包整理与系统保存窗口（原选项 B 其余条款保持不变）。
-    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图及必要说明文档），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
+    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图及必要说明文档，并调用 `scripts/user_state.py render-copyright` 自动附入已持久化的【版权声明与使用授权】），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
     - **自动弹出 macOS 原生保存 / 选目录窗口**：
       - 若交付物为**单个文件**（如终版 `.pptx` 或打包 `.zip`），调用 macOS 原生「另存为」窗口（`osascript` `choose file name`，预填规范文件名）；
       - 若交付物为**完整交付文件夹**（含 `.pptx`、PDF、预览图与文档），调用 macOS 原生「选择保存目录」窗口（`osascript` `choose folder`），由用户自主指定目标目录；
