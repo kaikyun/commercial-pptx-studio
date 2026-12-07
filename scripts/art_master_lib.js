@@ -11,6 +11,8 @@
 
 const pptxgen = require("pptxgenjs");
 const { applyTheme } = require("./ooxml_engine/apply_theme.js");
+const { addSlideNotes } = require("./diagram_atoms.js");
+const { ICON_NAMES, addIcon, listIcons } = require("./icon_registry.js");
 
 const FONT_MAJOR = "+mj-lt";
 const FONT_MINOR = "+mn-lt";
@@ -1292,4 +1294,8 @@ module.exports = {
   createArtPresentation,
   addArtBackground,
   addArtImage,
+  addSlideNotes,
+  ICON_NAMES,
+  addIcon,
+  listIcons,
 };

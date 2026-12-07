@@ -27,10 +27,16 @@ from lxml import etree
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+P159_NS = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
 
 A = f"{{{A_NS}}}"
 C = f"{{{C_NS}}}"
 P = f"{{{P_NS}}}"
+MC = f"{{{MC_NS}}}"
+P14 = f"{{{P14_NS}}}"
+P159 = f"{{{P159_NS}}}"
 
 DEFAULT_LAYOUT_PH_ORDER = {
     "L01_封面": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
@@ -83,6 +89,7 @@ DEFAULT_LAYOUT_PH_ORDER = {
         "PH_要点标签_2", "PH_正文_2",
         "PH_要点标签_3", "PH_正文_3",
     ],
+    "L13_逻辑图解": ["PH_眉标", "PH_标题", "PH_导语"],
     "A01_艺术封面": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
     "A02_画廊大图叙事": ["PH_配图_主", "PH_眉标", "PH_标题", "PH_正文", "PH_图注"],
     "A03_三联摄影拼贴": [
@@ -527,7 +534,169 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
-def polish_pptx(pptx_path, chart_specs, major_font, minor_font, layout_ph_order):
+def _insert_slide_child(root, el, before_tags):
+    for idx, child in enumerate(list(root)):
+        if etree.QName(child).localname in before_tags:
+            root.insert(idx, el)
+            return
+    root.append(el)
+
+
+def apply_slide_transition(root, transition_kind, speed="med", dur_ms=700):
+    """Idempotently inject XSD-valid native slide transition (fade, push, or Morph with Fallback)."""
+    if not transition_kind or transition_kind == "none":
+        return
+
+    # Remove prior transitions (direct or wrapped in mc:AlternateContent)
+    for tr in list(root.findall(f"{P}transition")):
+        root.remove(tr)
+    for ac in list(root.findall(f"{MC}AlternateContent")):
+        if ac.find(f".//{P}transition") is not None:
+            root.remove(ac)
+
+    if transition_kind == "morph":
+        ac = etree.Element(f"{MC}AlternateContent", nsmap={"mc": MC_NS})
+        choice = etree.SubElement(ac, f"{MC}Choice", Requires="p159", nsmap={"p159": P159_NS})
+        tr_m = etree.SubElement(choice, f"{P}transition", spd=speed, nsmap={"p14": P14_NS})
+        tr_m.set(f"{P14}dur", str(int(dur_ms)))
+        etree.SubElement(tr_m, f"{P159}morph", option="byObject")
+        fb = etree.SubElement(ac, f"{MC}Fallback")
+        tr_f = etree.SubElement(fb, f"{P}transition", spd=speed)
+        etree.SubElement(tr_f, f"{P}fade")
+        el = ac
+    elif transition_kind == "push":
+        tr = etree.Element(f"{P}transition", spd=speed)
+        etree.SubElement(tr, f"{P}push", dir="l")
+        el = tr
+    else:  # fade
+        tr = etree.Element(f"{P}transition", spd=speed)
+        etree.SubElement(tr, f"{P}fade")
+        el = tr
+
+    _insert_slide_child(root, el, {"timing", "extLst"})
+
+
+def apply_restrained_animation(root, mode="none", trigger="auto", dur_ms=450, stagger_ms=120, max_targets=6):
+    """Idempotently inject XSD-valid minimal fade-in entrance timing on top-level content elements."""
+    if not mode or mode == "none":
+        return
+
+    for tm in list(root.findall(f"{P}timing")):
+        root.remove(tm)
+
+    spTree = root.find(f".//{P}spTree")
+    if spTree is None:
+        return
+
+    skip_names = {"PH_眉标", "PH_页码", "PH_标题"}
+    spids = []
+    for child in spTree:
+        lname = etree.QName(child).localname
+        if lname not in ("sp", "graphicFrame", "pic"):
+            continue
+        cnv = child.find(f".//{P}cNvPr")
+        if cnv is None or not cnv.get("id"):
+            continue
+        nm = cnv.get("name", "")
+        if nm in skip_names or nm.startswith(("DECO_", "ICON_")):
+            continue
+        ph = child.find(f".//{P}ph")
+        if ph is not None and ph.get("type") in ("sldNum", "dt", "ftr", "hdr", "title"):
+            continue
+        if lname == "sp":
+            has_txt = any((t.text or "").strip() for t in child.findall(f".//{A}t"))
+            if not has_txt:
+                continue
+        spids.append(cnv.get("id"))
+        if len(spids) >= max_targets:
+            break
+
+    if not spids:
+        return
+
+    timing = etree.Element(f"{P}timing")
+    tnLst = etree.SubElement(timing, f"{P}tnLst")
+    par_root = etree.SubElement(tnLst, f"{P}par")
+    cTn_root = etree.SubElement(par_root, f"{P}cTn", id="1", dur="indefinite", restart="never", nodeType="tmRoot")
+    child_root = etree.SubElement(cTn_root, f"{P}childTnLst")
+    seq = etree.SubElement(child_root, f"{P}seq", concurrent="1", nextAc="seek")
+    cTn_seq = etree.SubElement(seq, f"{P}cTn", id="2", dur="indefinite", nodeType="mainSeq")
+    child_seq = etree.SubElement(cTn_seq, f"{P}childTnLst")
+
+    nid = 3
+    for idx, spid in enumerate(spids):
+        is_click = (trigger == "click")
+        par1 = etree.SubElement(child_seq, f"{P}par")
+        cTn1 = etree.SubElement(par1, f"{P}cTn", id=str(nid), fill="hold")
+        nid += 1
+        st1 = etree.SubElement(cTn1, f"{P}stCondLst")
+        etree.SubElement(st1, f"{P}cond", delay=("indefinite" if is_click else ("0" if idx == 0 else str(stagger_ms))))
+        ch1 = etree.SubElement(cTn1, f"{P}childTnLst")
+
+        par2 = etree.SubElement(ch1, f"{P}par")
+        cTn2 = etree.SubElement(par2, f"{P}cTn", id=str(nid), fill="hold")
+        nid += 1
+        st2 = etree.SubElement(cTn2, f"{P}stCondLst")
+        etree.SubElement(st2, f"{P}cond", delay="0")
+        ch2 = etree.SubElement(cTn2, f"{P}childTnLst")
+
+        ntype = "clickEffect" if is_click else ("afterEffect" if idx == 0 else "withEffect")
+        par3 = etree.SubElement(ch2, f"{P}par")
+        cTn3 = etree.SubElement(
+            par3, f"{P}cTn",
+            id=str(nid), presetID="10", presetClass="entr", presetSubtype="0",
+            fill="hold", grpId="0", nodeType=ntype,
+        )
+        nid += 1
+        st3 = etree.SubElement(cTn3, f"{P}stCondLst")
+        etree.SubElement(st3, f"{P}cond", delay="0")
+        ch3 = etree.SubElement(cTn3, f"{P}childTnLst")
+
+        set_el = etree.SubElement(ch3, f"{P}set")
+        cBhvr_set = etree.SubElement(set_el, f"{P}cBhvr")
+        cTn_set = etree.SubElement(cBhvr_set, f"{P}cTn", id=str(nid), dur="1", fill="hold")
+        nid += 1
+        st_set = etree.SubElement(cTn_set, f"{P}stCondLst")
+        etree.SubElement(st_set, f"{P}cond", delay="0")
+        tgt_set = etree.SubElement(cBhvr_set, f"{P}tgtEl")
+        etree.SubElement(tgt_set, f"{P}spTgt", spid=str(spid))
+        attr_set = etree.SubElement(cBhvr_set, f"{P}attrNameLst")
+        etree.SubElement(attr_set, f"{P}attrName").text = "style.visibility"
+        to_el = etree.SubElement(set_el, f"{P}to")
+        etree.SubElement(to_el, f"{A}strVal" if False else f"{P}strVal", val="visible")
+
+        anim = etree.SubElement(ch3, f"{P}animEffect", transition="in", filter="fade")
+        cBhvr_a = etree.SubElement(anim, f"{P}cBhvr")
+        etree.SubElement(cBhvr_a, f"{P}cTn", id=str(nid), dur=str(int(dur_ms)))
+        nid += 1
+        tgt_a = etree.SubElement(cBhvr_a, f"{P}tgtEl")
+        etree.SubElement(tgt_a, f"{P}spTgt", spid=str(spid))
+
+    prevC = etree.SubElement(seq, f"{P}prevCondLst")
+    c_p = etree.SubElement(prevC, f"{P}cond", evt="onPrev", delay="0")
+    t_p = etree.SubElement(c_p, f"{P}tgtEl")
+    etree.SubElement(t_p, f"{P}sldTgt")
+    nextC = etree.SubElement(seq, f"{P}nextCondLst")
+    c_n = etree.SubElement(nextC, f"{P}cond", evt="onNext", delay="0")
+    t_n = etree.SubElement(c_n, f"{P}tgtEl")
+    etree.SubElement(t_n, f"{P}sldTgt")
+
+    _insert_slide_child(root, timing, {"extLst"})
+
+
+def polish_pptx(
+    pptx_path,
+    chart_specs,
+    major_font,
+    minor_font,
+    layout_ph_order,
+    transition="none",
+    transition_speed="med",
+    transition_ms=700,
+    transition_skip_cover=False,
+    animate="none",
+    animate_trigger="auto",
+):
     tmp_path = pptx_path + ".tmp"
     layout_ph_names = {}
     slide_to_layout = {}
@@ -690,6 +859,20 @@ def polish_pptx(pptx_path, chart_specs, major_font, minor_font, layout_ph_order)
                             if ph_type in ("chart", "tbl", None) or sp_name.startswith(("PH_图表", "PH_表格")) or overlaps_gf:
                                 spTree.remove(sp)
 
+                if re.match(r"^ppt/slides/slide\d+\.xml$", name):
+                    slide_num_m = re.search(r"slide(\d+)\.xml$", name)
+                    s_num = int(slide_num_m.group(1)) if slide_num_m else 1
+                    if transition != "none" and not (transition_skip_cover and s_num == 1):
+                        apply_slide_transition(root, transition, speed=transition_speed, dur_ms=transition_ms)
+                    if animate != "none":
+                        apply_restrained_animation(root, mode=animate, trigger=animate_trigger)
+
+                data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+            elif re.match(r"^ppt/(notesSlides/notesSlide|notesMasters/notesMaster)\d+\.xml$", name):
+                root = etree.fromstring(data)
+                replace_srgb_with_scheme(root, hex_to_scheme, is_chart=False)
+                normalize_fonts_in_tree(root, major_font, minor_font)
                 data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
             elif re.match(r"^ppt/charts/chart\d+\.xml$", name):
@@ -699,7 +882,13 @@ def polish_pptx(pptx_path, chart_specs, major_font, minor_font, layout_ph_order)
             zout.writestr(name, data)
 
     os.replace(tmp_path, pptx_path)
-    print(f"Polished OOXML successfully: {pptx_path}")
+    extras = []
+    if transition != "none":
+        extras.append(f"transition={transition}")
+    if animate != "none":
+        extras.append(f"animate={animate}({animate_trigger})")
+    suffix = f" [{', '.join(extras)}]" if extras else ""
+    print(f"Polished OOXML successfully: {pptx_path}{suffix}")
 
 
 def main():
@@ -709,11 +898,29 @@ def main():
     parser.add_argument("--major-font", default="Source Han Serif CN")
     parser.add_argument("--minor-font", default="Source Han Sans CN")
     parser.add_argument("--ph-map-json", help="Optional JSON overriding layout placeholder order map")
+    parser.add_argument("--transition", choices=["none", "fade", "morph", "push"], default="none", help="Optional native slide transition")
+    parser.add_argument("--transition-speed", choices=["slow", "med", "fast"], default="med")
+    parser.add_argument("--transition-ms", type=int, default=700, help="Transition duration in ms (for Morph p14:dur)")
+    parser.add_argument("--transition-skip-cover", action="store_true", help="Do not apply transition to slide 1 (cover)")
+    parser.add_argument("--animate", choices=["none", "fade_in"], default="none", help="Optional minimal entrance animation")
+    parser.add_argument("--animate-trigger", choices=["auto", "click"], default="auto")
     args = parser.parse_args()
 
     chart_specs = json.load(open(args.chart_specs, encoding="utf-8")) if args.chart_specs else {}
     ph_order = json.load(open(args.ph_map_json, encoding="utf-8")) if args.ph_map_json else DEFAULT_LAYOUT_PH_ORDER
-    polish_pptx(args.pptx_path, chart_specs, args.major_font, args.minor_font, ph_order)
+    polish_pptx(
+        args.pptx_path,
+        chart_specs,
+        args.major_font,
+        args.minor_font,
+        ph_order,
+        transition=args.transition,
+        transition_speed=args.transition_speed,
+        transition_ms=args.transition_ms,
+        transition_skip_cover=args.transition_skip_cover,
+        animate=args.animate,
+        animate_trigger=args.animate_trigger,
+    )
 
 
 if __name__ == "__main__":

@@ -42,3 +42,8 @@
 - **图表 XSD 子元素严格序（含 `CT_DLbl`）**：`c:catAx`/`c:valAx`、`c:dLbls`、`c:dLbl`、`c:ser`（柱/折线/环形）、`c:legend` 的子标签顺序在 XSD 中极严格，任何新增节点必须通过 `insert_ordered()` 按各自专属顺序表插入。特别注意：**单个 `<c:dLbl>` 必须使用 `DLBL_ORDER`（`<c:idx>` 必须排首位），严禁混用 `DLBLS_ORDER` 把 `<c:txPr>` 插在 `<c:idx>` 之前**，否则 PowerPoint/WPS 桌面端会锁定图表无法编辑数据（已在 `polish_ooxml.py` 自动重排、`verify_deck.py` V22 自动校验）。
 - **环形图各扇区百分比对比度与中心数字边界**：`pptxgenjs` 会为每个扇区生成独立 `<c:dLbl>` 并写死 `dk1` Regular，须在 `polish_ooxml.py` 中遍历每个 `<c:dLbl>` 按扇区底色明暗分别设为 `lt1 Bold` 或 `dk1 Bold`；环形中心叠加大数字（如 `FIX_环形居中数字`）须将文本框边界收紧在空心圆内部，并使用 `breakLine: true` 独立段落居中，避免遮挡扇区点击编辑。
 - **折线图峰值与终点防碰撞**：为 `accent2` 峰值圆点同时补 `0.5pt accent2` 边框（确保 LibreOffice 显色），并将下降段终点标签设为 `<c:dLblPos val="b"/>` 避开折线。
+
+## 5. 原生页面切换（Morph）、克制动画与演讲者备注 XSD 规范
+- **Morph 平滑切换的跨版本兼容与 XSD 校验**：PowerPoint 2016+ Morph 属于扩展命名空间 `p159`（`http://schemas.microsoft.com/office/powerpoint/2015/09/main`），直接写 `<p:transition><p159:morph/></p:transition>` 会导致 ISO-29500 `pml.xsd` 校验失败。正确写法是包裹在 `<mc:AlternateContent>` 内（`Choice Requires="p159"` 放 `<p159:morph option="byObject"/>` 与 `p14:dur`，`Fallback` 放标准 `<p:transition><p:fade/></p:transition>`），并按 `CT_Slide` 顺序插在 `<p:timing>` / `<p:extLst>` 之前（已固化于 `polish_ooxml.py --transition morph`）。
+- **克制入场动画（`--animate fade_in`）**：仅锚定每页至多 6 个顶层正文/图表/表格对象，跳过页眉/页码/`DECO_*`/`ICON_*` 装饰层，严格按 `p:timing` → `tnLst` → `mainSeq` 完整结构生成并插在 `<p:extLst>` 之前，通过 39 项 XSD 校验且不碎化时间轴。
+- **演讲者备注（`notesSlides`）字体清理**：PptxGenJS `slide.addNotes()` 会生成 `notesMaster1.xml` 与 `notesSlide*.xml`（默认可能带西文字体或小字号），`polish_ooxml.py` 已同步对其执行 `replace_srgb_with_scheme` 与 `normalize_fonts_in_tree`，确保备注页同样零硬编码 RGB、字体规范为 `+mn-lt`/`+mn-ea`。

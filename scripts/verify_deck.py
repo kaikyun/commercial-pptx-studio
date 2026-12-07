@@ -24,9 +24,11 @@ from PIL import Image
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+P159_NS = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
 A = f"{{{A_NS}}}"
 C = f"{{{C_NS}}}"
 P = f"{{{P_NS}}}"
+P159 = f"{{{P159_NS}}}"
 
 EMU_PER_IN = 914400.0
 EMU_PER_PT = 12700.0
@@ -113,7 +115,180 @@ def layout_bg_slot(lroot):
     return bg.get("val") if bg is not None else "bg1"
 
 
-def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=None, allow_roundrect=False, deck_mode="data_report"):
+def resolve_shape_bbox_in(sp, lroot):
+    """Return (x, y, w, h) in inches, falling back to matching layout placeholder bbox when omitted on slide."""
+    bb = get_bbox_in(sp)
+    if bb is not None and bb[2] > 0 and bb[3] > 0:
+        return bb
+    ph = sp.find(f".//{P}ph")
+    if ph is not None and lroot is not None:
+        ph_idx = ph.get("idx")
+        ph_type = ph.get("type")
+        for lsp in lroot.findall(f".//{P}spTree/{P}sp"):
+            lph = lsp.find(f".//{P}ph")
+            if lph is None:
+                continue
+            if (ph_idx is not None and lph.get("idx") == ph_idx) or (
+                ph_idx is None and ph_type is not None and lph.get("type") == ph_type
+            ):
+                lbb = get_bbox_in(lsp)
+                if lbb is not None and lbb[2] > 0 and lbb[3] > 0:
+                    return lbb
+    return None
+
+
+def _resolve_placeholder_default_sz(sp, lroot):
+    ph = sp.find(f".//{P}ph")
+    if ph is not None and lroot is not None:
+        ph_idx = ph.get("idx")
+        for lsp in lroot.findall(f".//{P}spTree/{P}sp"):
+            lph = lsp.find(f".//{P}ph")
+            if lph is not None and lph.get("idx") == ph_idx:
+                dpr = lsp.find(f".//{A}defRPr")
+                if dpr is None:
+                    dpr = lsp.find(f".//{A}rPr")
+                if dpr is not None and dpr.get("sz"):
+                    return int(dpr.get("sz")) / 100.0
+    return 14.0
+
+
+def _char_advance_pt(ch, sz_pt, bold=False):
+    cp = ord(ch)
+    if (
+        0x2E80 <= cp <= 0x9FFF
+        or 0xF900 <= cp <= 0xFAFF
+        or 0xFF00 <= cp <= 0xFFEF
+        or ch in "《》【】（）·—…“”‘’、，。；：！？"
+    ):
+        return sz_pt * (1.03 if bold else 1.00)
+    if ch.isspace():
+        return sz_pt * 0.30
+    if ch.isupper() or ch.isdigit():
+        return sz_pt * (0.64 if bold else 0.58)
+    return sz_pt * (0.54 if bold else 0.48)
+
+
+def check_slide_v14(sroot, lroot, pnum, issues):
+    """Automated V14 pre-check: (1) sibling text-box collision; (2) CJK/ASCII text overflow estimation."""
+    text_boxes = []
+    for sp in sroot.findall(f".//{P}spTree/{P}sp"):
+        txBody = sp.find(f"{P}txBody")
+        if txBody is None:
+            continue
+        full_txt = "".join(t.text or "" for t in txBody.findall(f".//{A}t")).strip()
+        if not full_txt:
+            continue
+        nm = get_shape_name(sp)
+        ph = sp.find(f".//{P}ph")
+        ph_type = ph.get("type") if ph is not None else None
+        if ph_type in ("sldNum", "dt", "ftr", "hdr"):
+            continue
+        bb = resolve_shape_bbox_in(sp, lroot)
+        if bb is None:
+            continue
+        text_boxes.append((nm, bb, sp, txBody, full_txt))
+
+        # --- (1) Text Overflow Estimation ---
+        x, y, w, h = bb
+        bpr = txBody.find(f"{A}bodyPr")
+        # Skip vertically rotated axis labels (e.g., vert="vert270" / rot)
+        if bpr is not None and (bpr.get("vert") not in (None, "horz") or bpr.get("rot")):
+            continue
+        l_ins = int(bpr.get("lIns", "91440")) / EMU_PER_IN if (bpr is not None and bpr.get("lIns") is not None) else 0.08
+        r_ins = int(bpr.get("rIns", "91440")) / EMU_PER_IN if (bpr is not None and bpr.get("rIns") is not None) else 0.08
+        t_ins = int(bpr.get("tIns", "45720")) / EMU_PER_IN if (bpr is not None and bpr.get("tIns") is not None) else 0.04
+        b_ins = int(bpr.get("bIns", "45720")) / EMU_PER_IN if (bpr is not None and bpr.get("bIns") is not None) else 0.04
+
+        uw_pt = max(14.0, (w - l_ins - r_ins) * 72.0)
+        uh_pt = max(12.0, (h - t_ins - b_ins) * 72.0)
+        default_sz = _resolve_placeholder_default_sz(sp, lroot)
+
+        est_h_pt = 0.0
+        for p_el in txBody.findall(f"{A}p"):
+            runs = p_el.findall(f"{A}r")
+            p_txt = "".join(t.text or "" for t in p_el.findall(f".//{A}t"))
+            if not p_txt.strip():
+                continue
+            p_max_sz = 0.0
+            p_adv_pt = 0.0
+            for r in runs:
+                rpr = r.find(f"{A}rPr")
+                sz_pt = int(rpr.get("sz")) / 100.0 if (rpr is not None and rpr.get("sz")) else default_sz
+                bold = (rpr.get("b") == "1") if rpr is not None else False
+                spc_pt = int(rpr.get("spc")) / 100.0 if (rpr is not None and rpr.get("spc")) else 0.0
+                p_max_sz = max(p_max_sz, sz_pt)
+                t_el = r.find(f"{A}t")
+                rt = (t_el.text or "") if t_el is not None else ""
+                for ch in rt:
+                    p_adv_pt += _char_advance_pt(ch, sz_pt, bold=bold) + max(0.0, spc_pt)
+            if p_max_sz <= 0.0:
+                p_max_sz = default_sz
+                p_adv_pt = sum(_char_advance_pt(ch, p_max_sz) for ch in p_txt)
+
+            # Determine line spacing multiplier
+            line_mult = 1.18
+            ppr = p_el.find(f"{A}pPr")
+            if ppr is not None:
+                spc_pct = ppr.find(f"{A}lnSpc/{A}spcPct")
+                if spc_pct is not None and spc_pct.get("val"):
+                    try:
+                        line_mult = max(1.0, min(2.2, int(spc_pct.get("val")) / 100000.0))
+                    except ValueError:
+                        pass
+            n_lines = max(1, math.ceil(p_adv_pt / (uw_pt * 1.06)))
+            est_h_pt += n_lines * p_max_sz * line_mult
+
+        # Flag genuine vertical overflow (> 1.24x available height, and > 10pt excess to avoid 1-line KPI false alarms)
+        if est_h_pt > uh_pt * 1.24 and (est_h_pt - uh_pt) > 10.0:
+            issues["V14"].append(
+                f"P{pnum:02d} {nm}: estimated text height {est_h_pt:.0f}pt exceeds box {uh_pt:.0f}pt (likely overflow: '{full_txt[:22]}')"
+            )
+
+        # Compute effective ink vertical span (avoids false positives on empty bottom padding of 2-line title placeholders)
+        ink_h = min(h, max(0.24, est_h_pt / 72.0 + t_ins + b_ins + 0.06))
+        anchor = bpr.get("anchor", "t") if bpr is not None else "t"
+        if anchor == "b":
+            ink_y = y + (h - ink_h)
+        elif anchor == "ctr":
+            ink_y = y + (h - ink_h) / 2.0
+        else:
+            ink_y = y
+        text_boxes[-1] = (nm, (x, ink_y, w, ink_h), sp, txBody, full_txt)
+
+    # --- (2) Pairwise Text-Box Geometric Collision ---
+    for i in range(len(text_boxes)):
+        nm1, b1, _, _, t1 = text_boxes[i]
+        if nm1 == "FIX_环形中心数字":
+            continue
+        x1, y1, w1, h1 = b1
+        a1 = max(1e-6, w1 * h1)
+        for j in range(i + 1, len(text_boxes)):
+            nm2, b2, _, _, t2 = text_boxes[j]
+            if nm2 == "FIX_环形中心数字":
+                continue
+            x2, y2, w2, h2 = b2
+            ox = min(x1 + w1, x2 + w2) - max(x1, x2)
+            oy = min(y1 + h1, y2 + h2) - max(y1, y2)
+            if ox > 0.08 and oy > 0.08:
+                inter_area = ox * oy
+                min_area = min(a1, max(1e-6, w2 * h2))
+                if inter_area / min_area >= 0.12:
+                    issues["V14"].append(
+                        f"P{pnum:02d}: textbox collision '{nm1}' vs '{nm2}' (overlap {ox:.2f}x{oy:.2f}in)"
+                    )
+
+
+def verify(
+    pptx_path,
+    preview_dir=None,
+    require_disclaimer=False,
+    expected_layouts=None,
+    allow_roundrect=False,
+    deck_mode="data_report",
+    stage="final",
+    require_notes=False,
+    json_out=None,
+):
     issues = defaultdict(list)
     is_art_mode = deck_mode in ("visual_art", "hybrid")
 
@@ -213,12 +388,24 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                 issues["V04"].append(f"{xf}: {len(srgbs)} srgbClr found (e.g. {srgbs[0].get('val')})")
 
             allowed_w = {6350, 9525, 19050, 28575} if is_chart else ({6350, 7620, 9525, 12700, 19050, 25400, 31750} if is_art_mode else {6350, 9525})
+            diag_icon_w = {6350, 7620, 9525, 11430, 12700, 15875, 19050}
             for ln in root.findall(f".//{A}ln"):
                 if ln.find(f"{A}noFill") is not None:
                     continue
                 w = ln.get("w")
-                if w is not None and int(w) not in allowed_w:
-                    issues["V09"].append(f"{xf}: line width {int(w)/EMU_PER_PT:.2f}pt (w={w}) not allowed")
+                if w is not None:
+                    w_int = int(w)
+                    # Determine owning shape name for DIAG_ / ICON_ allowance
+                    anc = ln.getparent()
+                    owner_nm = ""
+                    while anc is not None:
+                        if etree.QName(anc).localname in ("sp", "cxnSp"):
+                            owner_nm = get_shape_name(anc)
+                            break
+                        anc = anc.getparent()
+                    eff_allowed = diag_icon_w if owner_nm.startswith(("DIAG_", "ICON_")) else allowed_w
+                    if w_int not in eff_allowed:
+                        issues["V09"].append(f"{xf}: line width {w_int/EMU_PER_PT:.2f}pt (w={w}) not allowed ({owner_nm or 'shape'})")
 
             for bad in ("gradFill", "outerShdw", "innerShdw", "glow", "reflection", "scene3d", "sp3d"):
                 found = root.findall(f".//{A}{bad}")
@@ -254,6 +441,8 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
 
         chart_count_slides = 0
         table_count_slides = 0
+        notes_count_slides = 0
+        transition_kinds = defaultdict(int)
         slide_meta = []
 
         for idx, sf in enumerate(slide_files):
@@ -268,6 +457,33 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
             is_cover_sec_end = any(k in lname for k in ("封面", "章节", "封底"))
             slide_meta.append((pnum, bg_hex, is_cover_sec_end))
 
+            # Inspect Speaker Notes & Transitions
+            rel_path = sf.replace("ppt/slides/", "ppt/slides/_rels/") + ".rels"
+            has_notes_txt = False
+            if rel_path in names:
+                rroot_n = etree.fromstring(z.read(rel_path))
+                for rel in rroot_n:
+                    if "notesSlide" in (rel.get("Type") or ""):
+                        ntarget = rel.get("Target", "").replace("../", "ppt/")
+                        if ntarget in names:
+                            nroot = etree.fromstring(z.read(ntarget))
+                            ntxt = "".join(t.text or "" for t in nroot.findall(f".//{A}t")).strip()
+                            if ntxt:
+                                has_notes_txt = True
+            if has_notes_txt:
+                notes_count_slides += 1
+            elif require_notes:
+                issues["V26"].append(f"P{pnum:02d}: missing native Speaker Notes")
+
+            if sroot.find(f".//{P159}morph") is not None:
+                transition_kinds["morph"] += 1
+            elif sroot.find(f".//{P}transition/{P}fade") is not None:
+                transition_kinds["fade"] += 1
+            elif sroot.find(f".//{P}transition/{P}push") is not None:
+                transition_kinds["push"] += 1
+            elif sroot.find(f".//{P}transition") is not None:
+                transition_kinds["other"] += 1
+
             if expected_layouts and idx < len(expected_layouts) and lname != expected_layouts[idx]:
                 issues["V05"].append(f"P{pnum:02d}: layout '{lname}' != '{expected_layouts[idx]}'")
             elif not lname or lname == "DEFAULT":
@@ -277,8 +493,10 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
             for sp in sroot.findall(f".//{P}spTree/{P}sp"):
                 if not is_placeholder(sp) and sp.find(f".//{P}txBody") is not None:
                     nm = get_shape_name(sp)
+                    if nm.startswith("DIAG_"):
+                        continue
                     if not nm.startswith("FIX_"):
-                        issues["V05"].append(f"P{pnum:02d}: non-PH textbox '{nm}' does not start with FIX_")
+                        issues["V05"].append(f"P{pnum:02d}: non-PH textbox '{nm}' does not start with FIX_ or DIAG_")
                     else:
                         fix_boxes.append(nm)
             if len(fix_boxes) > 2:
@@ -316,7 +534,7 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                     if src_label == "layout" and not is_placeholder(el):
                         if any(sc.get("val") == "accent2" for sc in el.findall(f".//{A}schemeClr")):
                             accent2_els += 1
-                    if src_label == "slide":
+                    if src_label == "slide" and not nm.startswith(("ICON_", "DIAG_")):
                         if any(sc.get("val") == "accent2" for sc in el.findall(f".//{A}schemeClr")):
                             accent2_els += 1
 
@@ -345,17 +563,46 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                             is_short_bar = nm.startswith("DECO_") and "短块" in nm
                             is_dot = nm.startswith("DECO_节点_")
                             is_gutter_line = nm in ("DECO_双图竖线", "DECO_矩阵竖线")
-                            if is_short_bar or is_dot:
+                            is_diag_or_icon = nm.startswith(("DIAG_", "ICON_"))
+                            if is_diag_or_icon or is_gutter_line:
+                                pass
+                            elif is_short_bar or is_dot:
                                 if not near_grid(x):
                                     issues["V06"].append(f"P{pnum:02d} {nm}: left x={x} not on grid")
-                            elif is_gutter_line:
-                                pass
                             elif w == 0:
                                 if not near_grid(x):
                                     issues["V06"].append(f"P{pnum:02d} {nm}: vertical line x={x} not on grid")
                             else:
                                 if not near_grid(x) or not near_grid(x2):
                                     issues["V06"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] not on grid")
+
+            # Collect opaque filled containers on this slide for accurate card-level WCAG contrast (V18)
+            filled_containers = []
+            for sp_c in sroot.findall(f".//{P}spTree/{P}sp"):
+                sf_el = sp_c.find(f"{P}spPr/{A}solidFill/{A}schemeClr")
+                if sf_el is not None:
+                    alpha_el = sf_el.find(f"{A}alpha")
+                    if alpha_el is not None and int(alpha_el.get("val", "100000")) < 50000:
+                        continue
+                    c_bb = get_bbox_in(sp_c)
+                    c_hex = theme_colors.get(sf_el.get("val"))
+                    if c_bb and c_hex:
+                        filled_containers.append((sp_c, c_bb, c_hex))
+
+            def _effective_bg_hex(el):
+                own_sf = el.find(f"{P}spPr/{A}solidFill/{A}schemeClr")
+                if own_sf is not None and own_sf.get("val") in theme_colors:
+                    return theme_colors[own_sf.get("val")]
+                eb = get_bbox_in(el)
+                if eb:
+                    cx, cy = eb[0] + eb[2] / 2.0, eb[1] + eb[3] / 2.0
+                    # Top-most (last drawn) enclosing filled container (excluding self)
+                    for sp_c, c_bb, c_hex in reversed(filled_containers):
+                        if sp_c is el:
+                            continue
+                        if c_bb[0] <= cx <= c_bb[0] + c_bb[2] and c_bb[1] <= cy <= c_bb[1] + c_bb[3]:
+                            return c_hex
+                return bg_hex
 
             body_bullet_count = 0
             for nm, txt, el in all_slide_texts:
@@ -374,7 +621,9 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                         for lsp in lroot.findall(f".//{P}spTree/{P}sp"):
                             lph = lsp.find(f".//{P}ph")
                             if lph is not None and lph.get("idx") == ph_idx:
-                                dpr = lsp.find(f".//{A}defRPr") or lsp.find(f".//{A}rPr")
+                                dpr = lsp.find(f".//{A}defRPr")
+                                if dpr is None:
+                                    dpr = lsp.find(f".//{A}rPr")
                                 if dpr is not None and dpr.get("sz"):
                                     sz_pt = int(dpr.get("sz")) / 100.0
                                 break
@@ -387,10 +636,11 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                             issues["V18"].append(f"P{pnum:02d} {nm}: accent2 text at {sz_pt}pt < 24pt")
                         chex = theme_colors.get(cslot)
                         if chex:
-                            cr = contrast_ratio(chex, bg_hex)
+                            eff_bg = _effective_bg_hex(el)
+                            cr = contrast_ratio(chex, eff_bg)
                             req = 3.0 if (sz_pt is not None and sz_pt >= 24.0) else 4.5
                             if cr < req:
-                                issues["V18"].append(f"P{pnum:02d} {nm}: contrast {cslot}({chex}) on {bg_hex} = {cr:.2f} < {req}")
+                                issues["V18"].append(f"P{pnum:02d} {nm}: contrast {cslot}({chex}) on {eff_bg} = {cr:.2f} < {req}")
                 if has_l1_in_shape:
                     l1_count += 1
 
@@ -507,6 +757,8 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
             if accent2_els > 3:
                 issues["V19"].append(f"P{pnum:02d}: {accent2_els} accent2 elements (>3)")
 
+            check_slide_v14(sroot, lroot, pnum, issues)
+
         if chart_count_slides != len(chart_files) or len(embed_files) < len(chart_files):
             issues["V12"].append(f"Charts={chart_count_slides}, xmls={len(chart_files)}, embeds={len(embed_files)}")
         for cf in chart_files:
@@ -536,83 +788,159 @@ def verify(pptx_path, preview_dir, require_disclaimer=False, expected_layouts=No
                 if tags and tags[0] != "idx":
                     issues["V22"].append(f"{cf}: <c:dLbl> child order invalid ({tags[0]} before idx), breaks PowerPoint/WPS chart editing")
 
-    # Rendered PNG checks: V08 & V19
-    pngs = sorted(glob.glob(os.path.join(preview_dir, "slide-*.png")),
-                  key=lambda p: int(re.search(r"slide-(\d+)", os.path.basename(p)).group(1)))
-    if len(pngs) != len(slide_meta):
-        issues["V08"].append(f"Expected {len(slide_meta)} PNGs in {preview_dir}, found {len(pngs)}")
-    else:
-        acc2_rgb = hex_to_rgb(theme_colors["accent2"])
-        a2_r, a2_g, a2_b = acc2_rgb
-        total_pixels = 0
-        total_acc2_pixels = 0
-        ws_report = []
-        for idx, pth in enumerate(pngs):
-            pnum, bg_hex, is_cover_sec_end = slide_meta[idx]
-            target_bg = hex_to_rgb(bg_hex)
-            tb_r, tb_g, tb_b = target_bg
-            im = Image.open(pth).convert("RGB")
-            if im.size != (1920, 1080):
-                issues["V08"].append(f"P{pnum:02d}: PNG size {im.size[0]}x{im.size[1]} != 1920x1080")
-            im_s = im.resize((960, 540), Image.Resampling.NEAREST)
-            pix = im_s.get_flattened_data() if hasattr(im_s, "get_flattened_data") else im_s.getdata()
-            n_pix = len(pix)
-            total_pixels += n_pix
-            bg_cnt = 0
-            a2_cnt = 0
-            for r, g, b in pix:
-                if abs(r - tb_r) <= 12 and abs(g - tb_g) <= 12 and abs(b - tb_b) <= 12:
-                    if delta_e((r, g, b), target_bg) <= 3.0:
-                        bg_cnt += 1
-                elif abs(r - a2_r) <= 35 and abs(g - a2_g) <= 35 and abs(b - a2_b) <= 35:
-                    if delta_e((r, g, b), acc2_rgb) <= 12.0:
-                        a2_cnt += 1
-            ws_pct = bg_cnt / n_pix * 100.0
-            a2_pct = a2_cnt / n_pix * 100.0
-            total_acc2_pixels += a2_cnt
-            req_ws = 55.0 if is_cover_sec_end else 30.0
-            ws_report.append((pnum, ws_pct, req_ws, a2_pct))
-            if not is_art_mode and ws_pct < req_ws:
-                issues["V08"].append(f"P{pnum:02d}: whitespace {ws_pct:.1f}% < {req_ws:.0f}%")
+    # Rendered PNG checks: V08 & V19 (skipped when --stage early)
+    ws_report = []
+    deck_acc2_pct = None
+    if stage == "final":
+        pngs = sorted(glob.glob(os.path.join(preview_dir or "", "slide-*.png")),
+                      key=lambda p: int(re.search(r"slide-(\d+)", os.path.basename(p)).group(1)))
+        if len(pngs) != len(slide_meta):
+            issues["V08"].append(f"Expected {len(slide_meta)} PNGs in {preview_dir}, found {len(pngs)}")
+        else:
+            acc2_rgb = hex_to_rgb(theme_colors["accent2"])
+            a2_r, a2_g, a2_b = acc2_rgb
+            total_pixels = 0
+            total_acc2_pixels = 0
+            for idx, pth in enumerate(pngs):
+                pnum, bg_hex, is_cover_sec_end = slide_meta[idx]
+                target_bg = hex_to_rgb(bg_hex)
+                tb_r, tb_g, tb_b = target_bg
+                im = Image.open(pth).convert("RGB")
+                if im.size != (1920, 1080):
+                    issues["V08"].append(f"P{pnum:02d}: PNG size {im.size[0]}x{im.size[1]} != 1920x1080")
+                im_s = im.resize((960, 540), Image.Resampling.NEAREST)
+                pix = im_s.get_flattened_data() if hasattr(im_s, "get_flattened_data") else im_s.getdata()
+                n_pix = len(pix)
+                total_pixels += n_pix
+                bg_cnt = 0
+                a2_cnt = 0
+                for r, g, b in pix:
+                    if abs(r - tb_r) <= 12 and abs(g - tb_g) <= 12 and abs(b - tb_b) <= 12:
+                        if delta_e((r, g, b), target_bg) <= 3.0:
+                            bg_cnt += 1
+                    elif abs(r - a2_r) <= 35 and abs(g - a2_g) <= 35 and abs(b - a2_b) <= 35:
+                        if delta_e((r, g, b), acc2_rgb) <= 12.0:
+                            a2_cnt += 1
+                ws_pct = bg_cnt / n_pix * 100.0
+                a2_pct = a2_cnt / n_pix * 100.0
+                total_acc2_pixels += a2_cnt
+                req_ws = 55.0 if is_cover_sec_end else 30.0
+                ws_report.append((pnum, ws_pct, req_ws, a2_pct))
+                if not is_art_mode and ws_pct < req_ws:
+                    issues["V08"].append(f"P{pnum:02d}: whitespace {ws_pct:.1f}% < {req_ws:.0f}%")
 
-        deck_acc2_pct = total_acc2_pixels / total_pixels * 100.0
-        max_acc2 = 12.0 if is_art_mode else 2.0
-        if deck_acc2_pct > max_acc2:
-            issues["V19"].append(f"Deck-wide accent2 pixel share {deck_acc2_pct:.3f}% > {max_acc2:.1f}%")
-        print("\n--- Rendered Pixel Metrics (1920x1080) ---")
-        for pnum, ws, req, a2 in ws_report:
-            note = " (info: textured art mode)" if is_art_mode else f" (min {req:2.0f}%)"
-            print(f"  P{pnum:02d}: whitespace={ws:5.1f}%{note} | accent2={a2:5.3f}%")
-        print(f"  Deck-wide accent2 pixel share: {deck_acc2_pct:.3f}% (max {max_acc2:.1f}%)")
+            deck_acc2_pct = total_acc2_pixels / total_pixels * 100.0
+            max_acc2 = 12.0 if is_art_mode else 2.0
+            if deck_acc2_pct > max_acc2:
+                issues["V19"].append(f"Deck-wide accent2 pixel share {deck_acc2_pct:.3f}% > {max_acc2:.1f}%")
+            print("\n--- Rendered Pixel Metrics (1920x1080) ---")
+            for pnum, ws, req, a2 in ws_report:
+                note = " (info: textured art mode)" if is_art_mode else f" (min {req:2.0f}%)"
+                print(f"  P{pnum:02d}: whitespace={ws:5.1f}%{note} | accent2={a2:5.3f}%")
+            print(f"  Deck-wide accent2 pixel share: {deck_acc2_pct:.3f}% (max {max_acc2:.1f}%)")
 
-    print("\n=== V01–V25 Structural & Pixel Verification Summary ===")
-    print(f"Mode: {deck_mode} | Slides: {len(slide_meta)} | Charts: {chart_count_slides} | Tables: {table_count_slides} | Media: {len(media_files)} | Min explicit font: {min_sz_found/100:.1f}pt")
+    tr_summary = ", ".join(f"{k}:{v}" for k, v in sorted(transition_kinds.items())) if transition_kinds else "none"
+    print(f"\n=== V01–V26 Structural & Pixel Verification Summary (stage={stage}) ===")
+    print(
+        f"Mode: {deck_mode} | Slides: {len(slide_meta)} | Charts: {chart_count_slides} | "
+        f"Tables: {table_count_slides} | Notes: {notes_count_slides}/{len(slide_meta)} | "
+        f"Transitions: {tr_summary} | Media: {len(media_files)} | Min explicit font: {min_sz_found/100:.1f}pt"
+    )
     failed = 0
-    for i in range(1, 26):
+    max_v = 26 if require_notes else 25
+    checks_json = {}
+    per_slide_issues = defaultdict(list)
+    for i in range(1, max_v + 1):
         code = f"V{i:02d}"
-        if code in ("V14", "V15", "V23", "V24"):
+        if code in ("V15", "V23", "V24"):
             print(f"  {code}: [VERIFY VIA VISUAL INSPECTION / test_theme_swap.py]")
+            checks_json[code] = {"status": "MANUAL_OR_SWAP", "issues": []}
+            continue
+        if code == "V08" and stage == "early":
+            print(f"  {code}: [SKIPPED in early stage — run --stage final after rendering 1920x1080 PNGs]")
+            checks_json[code] = {"status": "SKIPPED", "issues": []}
             continue
         ok = len(issues[code]) == 0
         if not ok:
             failed += 1
-        print(f"  {code}: {'PASS' if ok else f'FAIL ({len(issues[code])} issue(s))'}")
+        checks_json[code] = {"status": "PASS" if ok else "FAIL", "issues": list(issues[code])}
+        for msg in issues[code]:
+            m_slide = re.match(r"^(P\d{2})\b", msg)
+            if m_slide:
+                per_slide_issues[m_slide.group(1)].append(f"[{code}] {msg}")
+            else:
+                per_slide_issues["DECK"].append(f"[{code}] {msg}")
+        extra_note = " (automated overflow/collision pre-check; still confirm visually on 1920x1080 PNG)" if (code == "V14" and ok) else ""
+        print(f"  {code}: {'PASS' + extra_note if ok else f'FAIL ({len(issues[code])} issue(s))'}")
         for msg in issues[code][:8]:
             print(f"       - {msg}")
+
+    if json_out:
+        report = {
+            "passed": failed == 0,
+            "failed_check_count": failed,
+            "pptx_path": os.path.abspath(pptx_path),
+            "preview_dir": os.path.abspath(preview_dir) if preview_dir else None,
+            "stage": stage,
+            "deck_mode": deck_mode,
+            "require_notes": require_notes,
+            "require_disclaimer": require_disclaimer,
+            "summary": {
+                "slide_count": len(slide_meta),
+                "chart_count": chart_count_slides,
+                "table_count": table_count_slides,
+                "notes_count": notes_count_slides,
+                "transitions": dict(transition_kinds),
+                "media_count": len(media_files),
+                "min_font_pt": round(min_sz_found / 100.0, 1) if min_sz_found < 999999 else None,
+                "deck_accent2_pct": round(deck_acc2_pct, 3) if deck_acc2_pct is not None else None,
+            },
+            "checks": checks_json,
+            "per_slide_issues": dict(sorted(per_slide_issues.items())),
+            "pixel_metrics": [
+                {
+                    "slide": f"P{pnum:02d}",
+                    "whitespace_pct": round(ws, 1),
+                    "min_whitespace_pct": round(req, 1),
+                    "accent2_pct": round(a2, 3),
+                }
+                for pnum, ws, req, a2 in ws_report
+            ],
+        }
+        os.makedirs(os.path.dirname(os.path.abspath(json_out)), exist_ok=True)
+        with open(json_out, "w", encoding="utf-8") as jf:
+            json.dump(report, jf, ensure_ascii=False, indent=2)
+        print(f"Wrote structured validation JSON: {json_out}")
+
     sys.exit(0 if failed == 0 else 1)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generic V01-V25 verifier for commercial-pptx-studio.")
+    parser = argparse.ArgumentParser(description="Generic V01-V26 verifier for commercial-pptx-studio.")
     parser.add_argument("pptx_path")
-    parser.add_argument("preview_dir")
+    parser.add_argument("preview_dir", nargs="?", default=None, help="1920x1080 PNG directory (required in final stage)")
+    parser.add_argument("--stage", choices=["early", "final"], default="final", help="early=XML-only fast gate; final=full XML+PNG gate")
     parser.add_argument("--require-disclaimer", action="store_true", help="Require bottom-right disclaimer on all slides")
+    parser.add_argument("--require-notes", action="store_true", help="Require native Speaker Notes on every slide (V26)")
     parser.add_argument("--expected-layouts-json", help="Optional JSON list of expected layout names per slide")
     parser.add_argument("--allow-roundrect", action="store_true", help="Allow roundRect for Bento/Brutalist styles")
     parser.add_argument("--deck-mode", choices=["data_report", "visual_art", "hybrid"], default="data_report", help="Verification track")
+    parser.add_argument("--json", dest="json_out", help="Optional path to write structured validation.json report")
     args = parser.parse_args()
+    if args.stage == "final" and not args.preview_dir:
+        parser.error("preview_dir is required when --stage final (use --stage early for pre-render structural checks)")
     exp = json.load(open(args.expected_layouts_json, encoding="utf-8")) if args.expected_layouts_json else None
-    verify(args.pptx_path, args.preview_dir, args.require_disclaimer, exp, args.allow_roundrect, args.deck_mode)
+    verify(
+        args.pptx_path,
+        args.preview_dir,
+        args.require_disclaimer,
+        exp,
+        args.allow_roundrect,
+        args.deck_mode,
+        stage=args.stage,
+        require_notes=args.require_notes,
+        json_out=args.json_out,
+    )
 
 
 if __name__ == "__main__":

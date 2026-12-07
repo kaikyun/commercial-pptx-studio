@@ -54,6 +54,11 @@ description: >-
 | `style_id` | 商业风格 `S01`–`S14` 或艺术风格 `A01`–`A06`（详见 [style-catalog.md](./references/style-catalog.md)） | 商业默认 `S02-A`（画廊冷灰钴蓝）；艺术默认 `A01`（新中式宋代水墨） |
 | `slide_count` | 模板总页数 | 商业默认 `16` 页；艺术画册/作品集默认 `10–14` 页（风格确认后先出 `1` 页代表性样版定调） |
 | `skin_variants` | 是否基于同一 `schemeClr` 骨架衍生多套主题皮肤 | 默认 `1` 套主皮肤；可按指令追加 2–3 套 |
+| `transition` | 原生页面切换：`none` / `fade` / `morph`（平滑切换，自动附 `mc:Fallback` 淡出）/ `push` | 默认 `none`；苹果风 `S05/S05-L`、路演风 `S06/S08` 推荐 `morph` |
+| `animate` | 可选轻量入场动画：`none` / `fade_in`（`auto` 自动渐显或 `click` 点击渐显，每页至多 6 个主元素） | 默认 `none`；门禁 1 与页面切换一并供用户确认 |
+| `include_notes` | 是否为每页写入原生演讲者备注（含「汇报话术示例 + 买家修改提示」） | 默认 `true`（通过 `addSlideNotes()` 写入，`verify_deck.py --require-notes` 可强检） |
+| `use_icons` | 是否在卡片与逻辑图解页按需启用 32 个纯原生几何矢量图标（全绑 `schemeClr`） | 默认 `true`（按需启用）；用户可在门禁 1 显式关闭 |
+| `brand_source` | 可选：参考旧 `.pptx`/截图（`.png`/`.jpg`/`.webp`）/`.pdf`（自动提炼 WCAG 12 槽位品牌色与字体审计）或业务源文档（`.docx/.xlsx/.csv/.pdf/.pptx/.md`） | 留空走从零创作；门禁 1 主动提示可传入，传入后先运行 `extract_brand_profile.py` / `ingest_source.py` |
 | `show_disclaimer` | 是否每页右下角显示「示例数据/内容，请替换」 | **`false`（默认关闭）**；用户明确要求时开启 |
 | `output_dir` | 输出目录与命名 | `<workspace>/outputs/<角色简称>_<风格简称>_v1.pptx` |
 
@@ -88,9 +93,13 @@ description: >-
      2. **苹果设计风 / 科技旗舰系**：`S05` 暗调 Apple Keynote Bento、`S05-L` 亮调苹果极简产品发布 Bento（100% 商用合规思源黑体，无侵权专有字体/图标）、`S06` 深翠流金路演、`S07` 工业钴蓝 HUD、`S08` 黑金静奢峰会；
      3. **先锋几何 / 行业清爽系**：`S09` 新粗野先锋海报、`S10` 暗盒孟菲斯波普、`S11` 包豪斯原色构成、`S12` 冰川澄蓝医疗教育、`S13` 宋锦宣纸国风、`S14` 北欧森系 ESG；
      4. **艺术画册双引擎系（零表格画廊风）**：`A01` 新中式宋代水墨（引擎 B）、`A02` 包豪斯构成主义画册（引擎 A）、`A03` 新粗野拼贴 Zine（引擎 A）、`A04` 原研哉禅意光影画廊（引擎 B）、`A05` 莫奈印象派油画肌理（引擎 B）、`A06` 暗房复古胶片摄影（引擎 B）。
-   - 用户选定后，一次性确认并锁死：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L12` 或 `A01`–`A08`）、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
+   - **门禁 1 主动提示的增强选项与素材入口**（不新增门禁，随确认单一并展示）：
+     - **动效选项**：页面切换（`none` 无 / `fade` 淡出 / `morph` 平滑切换 / `push` 推进）+ 轻量入场动画（`none` 无 / `fade_in(auto)` 自动渐显 / `fade_in(click)` 点击渐显）；
+     - **视觉与交付增强**：逐页原生演讲者备注（默认开启：汇报话术示例 + 买家修改提示）+ 卡片/图解原生矢量图标（默认按需启用，32 个全绑 `schemeClr` 纯原生图标）；
+     - **外部素材接入提示（可选）**：主动提示用户“如手头有参考旧 `.pptx` / 参考截图（`.png`/`.jpg`）/ 参考 `.pdf`（自动提炼 WCAG 12 槽位主题色并审计字体合规），或 `.docx`/`.xlsx`/`.csv`/`.pdf`/`.md` 业务资料，现在也可直接发我接入”。
+   - 用户选定后，一次性确认并锁死：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1；若用户提供旧 `.pptx`/参考截图/参考 `.pdf`，先运行 `scripts/extract_brand_profile.py` 提炼品牌色与字体审计报告）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L13` 或 `A01`–`A08`）、页面切换与轻量入场动画、逐页演讲者备注与原生矢量图标开关、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
 3. **S1.2 单页样版先行制作与确认 → `【门禁 2：单页样版确认（强制卡点，直接替代原 4 页样张）】`**：
-   - 用户选定风格后，**严禁直接生成整套 PPT**；必须先构建、精修、XSD 校验并渲染 **1 页最具代表性的样版页**（交付可编辑单页 `.pptx` + `1920×1080` PNG 预览图，完整体现该风格的网格/构图、12 槽位配色、字体层级与排版质感）。
+   - 用户选定风格后，**严禁直接生成整套 PPT**；必须先构建、精修、XSD 校验（可先用 `verify_deck.py --stage early` 秒级预检结构）并渲染 **1 页最具代表性的样版页**（交付可编辑单页 `.pptx` + `1920×1080` PNG 预览图，完整体现该风格的网格/构图、12 槽位配色、字体层级与排版质感）。
    - 展示单页样版后**必须硬暂停**，等待用户明确回复 **「样版通过」**（或等价明确确认）；若用户提出调整意见，仅修改该单页样版并递增版本重新提交确认，未获放行不得进入下一步。
 4. **S1.3 门禁模式二选一询问 → `【门禁 3：选择后续门禁模式（强制卡点）】`**：
    - 单页样版获用户明确通过后，AI **必须先停下并明确询问用户**后续流程采用哪种门禁模式，收到明确选择后再继续执行：
@@ -102,24 +111,25 @@ description: >-
 5. **S2.1 匹配角色/项目卡 → `【门禁 4：确认角色/项目卡】`（选项 A 硬暂停 / 选项 B 自动自检放行）**：
    - 在已锁定风格调性与内容轨道的前提下，生成虚构角色/项目卡（`data_report` 含岗位、行业、体量、团队、汇报对象、核心 3 指标；`visual_art` / `hybrid` 含品牌/策展/作品集定位、受众、美学意象与叙事主线）+ 一句话复述。
 6. **S2.2 生成带版式映射的模块清单与逐页大纲 → `【门禁 5：确认模块清单与逐页大纲】`（选项 A 硬暂停 / 选项 B 自动自检放行）**：
-   - 直接基于阶段 1 已锁定的可用母版版式与单页容量规划全篇模块结构与逐页版式映射（商业轨道必含「问题与短板」页，相邻数据页主动错开构图、并行条目不用 `01/02` 假序号；艺术轨道规划视觉叙事节拍表，不强塞表格/KPI）。
+   - 直接基于阶段 1 已锁定的可用母版版式与单页容量规划全篇模块结构与逐页版式映射（商业轨道必含「问题与短板」页，相邻数据页主动错开构图、并行条目不用 `01/02` 假序号；若包含 `L13_逻辑图解` 页，须在逐页映射表中明确标出所选**图解原子类型**：`order` 流程 / `link` 因果 / `parent` 拆解树 / `membership` 归属 / `contrast` 对比 / `overlap` 协同 / `waterfall` 瀑布桥图 / `matrix_2x2` 战略四象限矩阵 / `pyramid` 金字塔模型，方便用户核对调整；艺术轨道规划视觉叙事节拍表，不强塞表格/KPI）。
 
 ### 阶段 3：按已锁定大纲精准生成底稿与逐页文案（生成即适配）
 
 7. **S3 按大纲与版面容量生成底稿与逐页内容 → `【门禁 6：确认底稿与逐页内容】`（选项 A 硬暂停 / 选项 B 自动自检放行）**：
+   - 若用户提供了原始业务文档（`.docx` / `.xlsx` / `.csv` / `.pdf` / `.pptx` / `.md`），先运行 [scripts/ingest_source.py](./scripts/ingest_source.py) 统一提取为结构化 Markdown 底稿（零 AGPL 依赖），再做脱敏与大纲映射。
    - 严格按已锁定版式与字数上限产出内容，避免冗余或溢文：
-     - `data_report`：仅针对大纲用得到的指标/图表生成 100% 虚构数据底稿 + **闭环算术验算表** + 逐页草稿（结论式标题 ≤18 字、正文 ≤5 条且每条 ≤25 字、涨跌必带 `▲/▼` 与 `+/−`）。
+     - `data_report`：仅针对大纲用得到的指标/图表生成 100% 虚构数据底稿 + **闭环算术验算表** + 逐页草稿（结论式标题 ≤18 字、正文 ≤5 条且每条 ≤25 字、涨跌必带 `▲/▼` 与 `+/−`；逻辑图解页按需选用 `L13_逻辑图解` + 9 种原生图解原子 `order`/`link`/`parent`/`membership`/`contrast`/`overlap`/`waterfall`/`matrix_2x2`/`pyramid`；每页规划简短「汇报话术示例 + 买家修改提示」写入原生演讲者备注）。
      - `visual_art`：产出**视觉意象分镜稿 + 克制画廊文案**（每页极简金句/短段落 + 材质/作品图注 + 引擎 B 逐页无文字艺术层画面脚本与负空间安全区定义）。
      - `hybrid`：视觉页走分镜稿，仅对穿插的数据页做算术闭环验算。
 
 ### 阶段 4：全篇构建、OOXML 精修与自动/视觉全检
 
 8. **S4 全篇生成、OOXML 精修与自动/视觉全检**（AI 自动执行）：
-   - 严格沿用门禁 2 已定调的单页样版母版与引擎直接生成全篇 `v1.pptx`（商业轨道复用 [master_grid_lib.js](./scripts/master_grid_lib.js)；艺术轨道复用 [art_master_lib.js](./scripts/art_master_lib.js)，引擎 B 须按 [art-engine-spec.md](./references/art-engine-spec.md) 先顺序生成无文字艺术层并看图确认 0 伪字后再嵌入）。
+   - 严格沿用门禁 2 已定调的单页样版母版与引擎直接生成全篇 `v1.pptx`（商业轨道复用 [master_grid_lib.js](./scripts/master_grid_lib.js)，内置 `L01`–`L13`、9 种原生矢量逻辑/咨询图解原子 [diagram_atoms.js](./scripts/diagram_atoms.js)、32 个纯原生几何矢量图标 [icon_registry.js](./scripts/icon_registry.js) 及 `addSlideNotes()` 演讲者备注；艺术轨道复用 [art_master_lib.js](./scripts/art_master_lib.js)，引擎 B 须按 [art-engine-spec.md](./references/art-engine-spec.md) 先顺序生成无文字艺术层并看图确认 0 伪字后再嵌入）。
    - 依次调用内嵌引擎与精修/校验脚本：
      1. 写入主题：[scripts/ooxml_engine/apply_theme.js](./scripts/ooxml_engine/apply_theme.js)
-     2. 精修 OOXML：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（同步写 `theme1.xml` 的 `latin`/`ea`/`Hans`/`Hant`、清空 `pitchFamily`/`charset`、全量 `srgbClr→schemeClr`、`≥12pt` 兜底、传播 `PH_*` 占位符名、图表去噪与 XSD 严序、剥离 ZIP 空目录；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
-     3. **39 项 OOXML XSD 校验**：`<skill>/.venv/bin/python <skill>/scripts/ooxml_engine/office/validate.py <out.pptx>`
+     2. 精修 OOXML：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（同步写 `theme1.xml` 的 `latin`/`ea`/`Hans`/`Hant`、清空 `pitchFamily`/`charset`、全量 `srgbClr→schemeClr`（含 `notesSlides`）、`≥12pt` 兜底、传播 `PH_*` 占位符名、图表去噪与 XSD 严序、剥离遮挡占位符与空 ZIP 目录；按需附加 `--transition fade|morph|push` 与 `--animate fade_in`；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
+     3. **39 项 OOXML XSD 校验 + 早期结构快检**：`<skill>/.venv/bin/python <skill>/scripts/ooxml_engine/office/validate.py <out.pptx>`，渲染前可先跑 `verify_deck.py <out.pptx> --stage early [--require-notes]` 秒级排查 XML/字体/对比度/占位符问题。
      4. **PDF 转换（macOS Apple Silicon 必带 `FONTCONFIG_FILE`；若运行环境启用了命令沙箱，仅对本条命令解除沙箱隔离）**：
         ```bash
         FONTCONFIG_FILE=/opt/homebrew/etc/fonts/fonts.conf /opt/homebrew/bin/soffice \
@@ -131,19 +141,19 @@ description: >-
         /opt/homebrew/bin/pdffonts <preview_dir>/<name>.pdf
         /opt/homebrew/bin/pdftoppm -png -scale-to-x 1920 -scale-to-y 1080 <preview_dir>/<name>.pdf <preview_dir>/slide
         ```
-     6. **自动结构 + 像素全检**：运行 [scripts/verify_deck.py](./scripts/verify_deck.py)（艺术轨道加 `--deck-mode visual_art`，混合加 `--deck-mode hybrid`；默认不要求右下角免责标注，开启时传 `--require-disclaimer`）与 [scripts/test_theme_swap.py](./scripts/test_theme_swap.py)（纯矢量模式验证 V23/V24 一键换色换字）。
+     6. **自动结构 + 像素全检 + 拼图总览**：运行 [scripts/verify_deck.py](./scripts/verify_deck.py)（`--stage final --json <validation.json>`，按页输出结构化校验结果，供选项 B 定向修复与归档；艺术轨道加 `--deck-mode visual_art`，混合加 `--deck-mode hybrid`；启用演讲者备注门禁时加 `--require-notes` 验证 V26；默认不要求右下角免责标注，开启时传 `--require-disclaimer`）、[scripts/test_theme_swap.py](./scripts/test_theme_swap.py)（纯矢量模式验证 V23/V24 一键换色换字），并运行 [scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py) 生成全套高清缩略图拼图总览 `contact_sheet.png`（兼作全局节奏目检与商品详情展示图）。
      7. **AI 逐页目检**：调用当前工具的图片查看/多模态读取能力逐张审阅全部 1920×1080 PNG，对照 [anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 10 项清单与「工作室级审稿自检三问」；若有任何瑕疵，全篇问题改母版、单页问题改单页，递增保存为 `v2/v3…` 重验直至全通过（选项 B 下同一质量问题自动修复 2 次仍未通过必须硬暂停汇报）。
 
 ### 阶段 5：多皮肤衍生、中间产物清理与最终交付
 
 9. **S5 多皮肤衍生（按需）、清理与交付归档 → `【门禁 7：真机验收与终稿放行】`**：
     - 若需多皮肤，运行 [scripts/generate_theme_skins.py](./scripts/generate_theme_skins.py) 仅替换 `theme1.xml` 衍生皮肤并复检。
-    - **选项 B（AI 自动确认门禁）下**：可自主清理本次生成过程新产生的临时中间产物（缓存目录、过渡草稿、临时散图、一次性调试脚本），**严禁删除/覆盖原始输入、历史版本、最终成品与核心规范文档**，并在交付说明中如实列出**已清理文件/目录清单**，随后一次性交付最终成品包并提醒用户完成真机实测（AI 不代测 PowerPoint / 缺字回退）。
-    - **选项 A（手动确认门禁）下**：交付 PPTX、PDF、1920×1080 PNG、版本记录、自检报告、底图来源说明（引擎 B 时）与开源字体官方下载链接，硬暂停等待用户真机实测与终稿放行。
+    - **选项 B（AI 自动确认门禁）下**：可自主清理本次生成过程新产生的临时中间产物（缓存目录、过渡草稿、临时散图、一次性调试脚本），**严禁删除/覆盖原始输入、历史版本、最终成品与核心规范文档**，并在交付说明中如实列出**已清理文件/目录清单**，随后一次性交付最终成品包并提醒用户完成真机实测（AI 不代测 PowerPoint / 缺字回退；若启用了演讲者备注或 Morph/切换动效，提醒用户顺手复核备注栏与放映切换效果）。
+    - **选项 A（手动确认门禁）下**：交付 PPTX、PDF、1920×1080 PNG、版本记录、自检报告、底图来源说明（引擎 B 时）与开源字体官方下载链接，提醒真机复核 PowerPoint/WPS 编辑性、缺字回退以及已启用的备注栏与放映切换动效，硬暂停等待用户真机实测与终稿放行。
 10. **S5.2 终稿结项：自动整理交付包并弹出 macOS 系统保存窗口**：
     - **触发条件（严禁提前触发）**：**仅限**在用户明确回复确认最终成品通过、且明确表示结束项目（如「确认通过，结束项目」）后触发；未收到明确结项指令前严禁拉起保存窗口。
       > **与选项 B 衔接规则**：选项 B 自动在工作区完成成品交付与临时产物清理，但严禁提前弹窗；仍须等待用户明确回复确认最终成品通过且结束项目后，才触发 `S5.2` 交付包整理与系统保存窗口（原选项 B 其余条款保持不变）。
-    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图及必要说明文档，并调用 `scripts/user_state.py render-copyright` 自动附入已持久化的【版权声明与使用授权】），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
+    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图、全套拼图总览 `contact_sheet.png` 及必要说明文档，并调用 `scripts/user_state.py render-copyright` 自动附入已持久化的【版权声明与使用授权】），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
     - **自动弹出 macOS 原生保存 / 选目录窗口**：
       - 若交付物为**单个文件**（如终版 `.pptx` 或打包 `.zip`），调用 macOS 原生「另存为」窗口（`osascript` `choose file name`，预填规范文件名）；
       - 若交付物为**完整交付文件夹**（含 `.pptx`、PDF、预览图与文档），调用 macOS 原生「选择保存目录」窗口（`osascript` `choose folder`），由用户自主指定目标目录；
@@ -161,6 +171,7 @@ description: >-
 - **20 种商业与艺术风格目录（S01–S14 + A01–A06）**：[references/style-catalog.md](./references/style-catalog.md)
 - **艺术双引擎与 A01–A08 母版规范**：[references/art-engine-spec.md](./references/art-engine-spec.md)
 - **视觉美学与「去 AI 味」设计参考**：[references/anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md)
-- **12 栏商业网格、原生图表/三线表与 V01–V25 验收标准**：[references/grid-and-chart-spec.md](./references/grid-and-chart-spec.md)
-- **OOXML 中文与 macOS 渲染避坑手册**：[references/ooxml-pitfalls.md](./references/ooxml-pitfalls.md)
+- **12 栏商业网格、原生图表/三线表、9 种逻辑/咨询图解原子与 V01–V26 验收标准**：[references/grid-and-chart-spec.md](./references/grid-and-chart-spec.md)
+- **OOXML 中文、原生切换/备注与 macOS 渲染避坑手册**：[references/ooxml-pitfalls.md](./references/ooxml-pitfalls.md)
+- **扩展工具脚本**：[scripts/diagram_atoms.js](./scripts/diagram_atoms.js)（9 种逻辑/咨询图解原子 + 演讲者备注）、[scripts/icon_registry.js](./scripts/icon_registry.js)（32 个纯原生几何矢量图标）、[scripts/extract_brand_profile.py](./scripts/extract_brand_profile.py)（旧 PPT / 参考截图 / PDF 配色提炼）、[scripts/ingest_source.py](./scripts/ingest_source.py)（多格式源文档转 Markdown）、[scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py)（全套高清缩略图拼图总览 / 商品展示长图）
 - **第三方开源协议声明**：[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)

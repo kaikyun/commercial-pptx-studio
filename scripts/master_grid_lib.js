@@ -12,6 +12,20 @@
 
 const pptxgen = require("pptxgenjs");
 const { applyTheme } = require("./ooxml_engine/apply_theme.js");
+const {
+  DIAGRAM_ATOMS,
+  addSlideNotes,
+  drawOrderFlow,
+  drawLinkCausal,
+  drawParentTree,
+  drawMembershipGrid,
+  drawContrastSplit,
+  drawOverlapSynergy,
+  drawWaterfallBridge,
+  drawMatrix2x2,
+  drawPyramidModel,
+} = require("./diagram_atoms.js");
+const { ICON_NAMES, addIcon, listIcons } = require("./icon_registry.js");
 
 // ============================================================================
 // Swiss 12-Column Grid Math
@@ -150,6 +164,7 @@ const LAYOUTS = {
   L10: "L10_封底",
   L11: "L11_要点与引文",
   L12: "L12_通栏趋势图",
+  L13: "L13_逻辑图解",
 };
 
 // Theme font slot tokens (polished by polish_ooxml.py to bind Hans/Hant East Asian scripts)
@@ -1651,6 +1666,67 @@ function createGridPresentation(opts = {}) {
     slideNumber: lightSlideNum,
   });
 
+  // --------------------------------------------------------------------------
+  // L13_逻辑图解 (12-column open canvas for 6 native relationship atoms + takeaway strip)
+  // --------------------------------------------------------------------------
+  pres.defineSlideMaster({
+    title: LAYOUTS.L13,
+    background: { color: C.background1 },
+    objects: [
+      ...lightChromeObjects(),
+      {
+        placeholder: {
+          options: {
+            name: "PH_标题",
+            type: "title",
+            ...span(1, 12),
+            y: 1.05,
+            h: 1.02,
+            fontFace: FONT_MAJOR,
+            fontSize: 28,
+            bold: true,
+            color: C.text1,
+            align: "left",
+            valign: "top",
+            lineSpacingMultiple: 1.15,
+            margin: 0,
+          },
+          text: "此处填写核心结论式主标题",
+        },
+      },
+      {
+        line: {
+          objectName: "DECO_图解底线",
+          ...span(1, 12),
+          y: 5.82,
+          h: 0,
+          line: { color: C.accent4, width: 0.5 },
+        },
+      },
+      {
+        placeholder: {
+          options: {
+            name: "PH_导语",
+            type: "body",
+            ...span(1, 12),
+            y: 5.96,
+            h: 0.56,
+            fontFace: FONT_MINOR,
+            fontSize: 15,
+            charSpacing: 0.3,
+            color: C.accent3,
+            align: "left",
+            valign: "middle",
+            lineSpacingMultiple: 1.35,
+            margin: 0,
+          },
+          text: "此处填写图解核心结论或下一步行动收口",
+        },
+      },
+    ],
+    slideNumber: lightSlideNum,
+  });
+
   return { pres, C, theme: resolvedTheme };
 }
 
@@ -1669,4 +1745,18 @@ module.exports = {
   FONT_MINOR,
   createGridPresentation,
   applyTheme,
+  DIAGRAM_ATOMS,
+  addSlideNotes,
+  drawOrderFlow,
+  drawLinkCausal,
+  drawParentTree,
+  drawMembershipGrid,
+  drawContrastSplit,
+  drawOverlapSynergy,
+  drawWaterfallBridge,
+  drawMatrix2x2,
+  drawPyramidModel,
+  ICON_NAMES,
+  addIcon,
+  listIcons,
 };
