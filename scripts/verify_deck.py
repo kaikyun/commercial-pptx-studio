@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Generic Automated Binary Verification (V01–V25) for commercial-pptx-studio.
+Generic Automated Binary Verification (V01–V26) for commercial-pptx-studio.
 Supports ANY slide count, ANY theme palette (read dynamically from theme1.xml),
-optional disclaimer check (--require-disclaimer, default False), and rendered 1920x1080 PNG metrics.
+grammar-aware visual rules (--grammar swiss|bento|gallery, orthogonal to --deck-mode),
+optional disclaimer check (--require-disclaimer, default False), and lossless 960x540 getcolors() PNG metrics.
 
 Usage:
-  python verify_deck.py <pptx_path> <preview_dir> [--require-disclaimer] \
-    [--expected-layouts-json layouts.json] [--allow-roundrect]
+  python verify_deck.py <pptx_path> [preview_dir] [--stage early|final] \
+    [--grammar swiss|bento|gallery] [--deck-mode data_report|visual_art|hybrid] \
+    [--require-disclaimer] [--require-notes] [--expected-layouts-json layouts.json] [--json out.json]
 """
 
 import argparse
@@ -278,6 +280,54 @@ def check_slide_v14(sroot, lroot, pnum, issues):
                     )
 
 
+GRAMMAR_LINE_WIDTHS = {
+    "swiss": {6350, 9525},                                         # 0.5pt, 0.75pt
+    "bento": {6350, 9525, 12700},                                  # 0.5pt, 0.75pt, 1.0pt
+    "brutalist": {6350, 9525, 12700, 19050, 25400, 31750},         # 0.5pt, 0.75pt, 1.0pt, 1.5pt, 2.0pt, 2.5pt
+    "hud": {6350, 9525, 12700, 19050},                             # 0.5pt, 0.75pt, 1.0pt, 1.5pt
+    "gallery": {6350, 7620, 9525, 12700, 19050, 25400, 31750},     # 0.5pt - 2.5pt
+}
+
+STYLES_REGISTRY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "registry", "styles.json")
+
+
+def _lookup_style_grammar(style_id):
+    if not style_id or not os.path.exists(STYLES_REGISTRY_PATH):
+        return None
+    try:
+        reg = json.load(open(STYLES_REGISTRY_PATH, encoding="utf-8"))
+        st = reg.get("styles", {}).get(style_id)
+        if st:
+            return st.get("verify_grammar")
+    except (OSError, json.JSONDecodeError):
+        return None
+    return None
+
+
+def resolve_grammar(grammar, deck_mode, allow_roundrect=False, style_id=None):
+    """Resolve effective visual grammar orthogonally to content deck_mode.
+
+    Precedence:
+      1. Explicit --grammar always wins for visual geometry/line-width/roundRect/header rules.
+      2. --style-id lookup from registry/styles.json when --grammar is omitted.
+      3. Deprecated --allow-roundrect maps to 'bento' when both are omitted.
+      4. Otherwise default from --deck-mode ('gallery' for visual_art/hybrid, 'swiss' for data_report).
+    """
+    if grammar:
+        return grammar
+    if style_id:
+        looked_up = _lookup_style_grammar(style_id)
+        if looked_up:
+            return looked_up
+    if allow_roundrect:
+        print(
+            "[DEPRECATED] --allow-roundrect is superseded by --grammar bento; please migrate callers.",
+            file=sys.stderr,
+        )
+        return "bento"
+    return "gallery" if deck_mode in ("visual_art", "hybrid") else "swiss"
+
+
 def verify(
     pptx_path,
     preview_dir=None,
@@ -288,9 +338,12 @@ def verify(
     stage="final",
     require_notes=False,
     json_out=None,
+    grammar=None,
+    style_id=None,
 ):
     issues = defaultdict(list)
     is_art_mode = deck_mode in ("visual_art", "hybrid")
+    eff_grammar = resolve_grammar(grammar, deck_mode, allow_roundrect=allow_roundrect, style_id=style_id)
 
     with zipfile.ZipFile(pptx_path, "r") as z:
         names = z.namelist()
@@ -387,7 +440,11 @@ def verify(
             if srgbs:
                 issues["V04"].append(f"{xf}: {len(srgbs)} srgbClr found (e.g. {srgbs[0].get('val')})")
 
-            allowed_w = {6350, 9525, 19050, 28575} if is_chart else ({6350, 7620, 9525, 12700, 19050, 25400, 31750} if is_art_mode else {6350, 9525})
+            allowed_w = (
+                {6350, 9525, 19050, 28575}
+                if is_chart
+                else GRAMMAR_LINE_WIDTHS.get(eff_grammar, GRAMMAR_LINE_WIDTHS["swiss"])
+            )
             diag_icon_w = {6350, 7620, 9525, 11430, 12700, 15875, 19050}
             for ln in root.findall(f".//{A}ln"):
                 if ln.find(f"{A}noFill") is not None:
@@ -405,21 +462,53 @@ def verify(
                         anc = anc.getparent()
                     eff_allowed = diag_icon_w if owner_nm.startswith(("DIAG_", "ICON_")) else allowed_w
                     if w_int not in eff_allowed:
-                        issues["V09"].append(f"{xf}: line width {w_int/EMU_PER_PT:.2f}pt (w={w}) not allowed ({owner_nm or 'shape'})")
+                        issues["V09"].append(f"{xf}: line width {w_int/EMU_PER_PT:.2f}pt (w={w}) not allowed for grammar={eff_grammar} ({owner_nm or 'shape'})")
 
-            for bad in ("gradFill", "outerShdw", "innerShdw", "glow", "reflection", "scene3d", "sp3d"):
+            for bad in ("innerShdw", "glow", "reflection", "scene3d", "sp3d"):
                 found = root.findall(f".//{A}{bad}")
                 if found:
                     issues["V10"].append(f"{xf}: banned effect <a:{bad}> ({len(found)})")
+            # V10 Whitelist: ONLY keynote_bento (S05/S05-L/S06/S08) allows 100% schemeClr linear micro-gradients
+            # and <= 8% opacity soft ambient outer shadows; all other grammars strictly ban gradFill & outerShdw.
+            for gf in root.findall(f".//{A}gradFill"):
+                if eff_grammar != "bento":
+                    issues["V10"].append(f"{xf}: banned effect <a:gradFill> (grammar={eff_grammar})")
+                else:
+                    if gf.find(f"{A}path") is not None:
+                        issues["V10"].append(f"{xf}: non-linear <a:gradFill>/<a:path> banned even on bento")
+                    gs_list = gf.findall(f".//{A}gs")
+                    if len(gs_list) < 2 or len(gs_list) > 3:
+                        issues["V10"].append(f"{xf}: bento <a:gradFill> must have 2-3 stops (found {len(gs_list)})")
+                    for gs in gs_list:
+                        if gs.find(f"{A}schemeClr") is None or gs.find(f"{A}srgbClr") is not None:
+                            issues["V10"].append(f"{xf}: bento <a:gradFill> stop must use 100% <a:schemeClr>")
+            for sh in root.findall(f".//{A}outerShdw"):
+                if eff_grammar != "bento":
+                    issues["V10"].append(f"{xf}: banned effect <a:outerShdw> (grammar={eff_grammar})")
+                else:
+                    sc = sh.find(f"{A}schemeClr")
+                    if sc is None or sh.find(f"{A}srgbClr") is not None:
+                        issues["V10"].append(f"{xf}: bento <a:outerShdw> must use <a:schemeClr>")
+                    else:
+                        alp = sc.find(f"{A}alpha")
+                        if alp is None:
+                            issues["V10"].append(f"{xf}: bento <a:outerShdw> missing explicit <a:alpha> (<=8000)")
+                        else:
+                            try:
+                                a_val = int(alp.get("val", "100000"))
+                            except ValueError:
+                                a_val = 100000
+                            if a_val > 8000:
+                                issues["V10"].append(f"{xf}: bento <a:outerShdw> alpha={a_val/1000:.1f}% > 8.0% max")
             if is_chart:
                 for bad3d in ("bar3DChart", "line3DChart", "pie3DChart", "view3D"):
                     if root.findall(f".//{C}{bad3d}"):
                         issues["V10"].append(f"{xf}: 3D chart element <c:{bad3d}>")
 
-            if not allow_roundrect and not is_art_mode:
+            if eff_grammar not in ("bento", "brutalist", "gallery"):
                 for prst in root.findall(f".//{A}prstGeom"):
                     if prst.get("prst") == "roundRect":
-                        issues["V11"].append(f"{xf}: roundRect shape found")
+                        issues["V11"].append(f"{xf}: roundRect shape found (not allowed for grammar={eff_grammar})")
             if not is_art_mode and root.findall(f".//{P}pic"):
                 issues["V11"].append(f"{xf}: image <p:pic> found")
 
@@ -541,19 +630,29 @@ def verify(
                     if bb is not None and (src_label == "slide" or not is_placeholder(el)):
                         x, y, w, h = bb
                         x2, y2 = round(x + w, 3), round(y + h, 3)
-                        is_footer = y >= 6.88
-                        is_art_layout = lname.startswith("A")
+                        is_footer = y >= 6.85
                         is_bleed_deco = nm.startswith("DECO_构成") or nm.startswith("ART_")
-                        if is_art_mode and is_art_layout:
+                        if eff_grammar == "gallery":
                             if not is_bleed_deco:
                                 if x < 0.45 or x2 > 12.88:
-                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside art safe zone")
+                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside gallery safe zone")
                                 if y < 0.45 or y2 > 7.30:
-                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: y=[{y},{y2}] outside art safe zone")
+                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: y=[{y},{y2}] outside gallery safe zone")
+                        elif eff_grammar in ("bento", "brutalist", "hud"):
+                            if not is_bleed_deco:
+                                if x < 0.40 or x2 > 12.95:
+                                    issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside {eff_grammar} safe zone [0.40,12.95]")
+                                if is_footer:
+                                    if y < 6.85 or y2 > 7.32:
+                                        issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: {eff_grammar} footer y=[{y},{y2}] outside [6.85,7.32]")
+                                else:
+                                    if y < 0.36 or y2 > 6.80:
+                                        issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: {eff_grammar} body y=[{y},{y2}] outside [0.36,6.80]")
                         else:
+                            # swiss grammar: strict 12-column grid + Swiss margins
                             if x < 0.647 or x2 > 12.687:
                                 issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside [0.667,12.667]")
-                            if is_footer:
+                            if y >= 6.88:
                                 if y < 6.88 or y2 > 7.25:
                                     issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: footer y=[{y},{y2}] outside [6.90,7.225]")
                             else:
@@ -576,18 +675,23 @@ def verify(
                                 if not near_grid(x) or not near_grid(x2):
                                     issues["V06"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] not on grid")
 
-            # Collect opaque filled containers on this slide for accurate card-level WCAG contrast (V18)
+            # Collect opaque filled containers from BOTH layout (behind) and slide (front) for accurate card-level WCAG contrast (V18)
             filled_containers = []
-            for sp_c in sroot.findall(f".//{P}spTree/{P}sp"):
-                sf_el = sp_c.find(f"{P}spPr/{A}solidFill/{A}schemeClr")
-                if sf_el is not None:
-                    alpha_el = sf_el.find(f"{A}alpha")
-                    if alpha_el is not None and int(alpha_el.get("val", "100000")) < 50000:
+            for container_tree in (lroot, sroot):
+                for sp_c in container_tree.findall(f".//{P}spTree/{P}sp"):
+                    if container_tree is lroot and is_placeholder(sp_c):
                         continue
-                    c_bb = get_bbox_in(sp_c)
-                    c_hex = theme_colors.get(sf_el.get("val"))
-                    if c_bb and c_hex:
-                        filled_containers.append((sp_c, c_bb, c_hex))
+                    sf_el = sp_c.find(f"{P}spPr/{A}solidFill/{A}schemeClr")
+                    if sf_el is None:
+                        sf_el = sp_c.find(f"{P}spPr/{A}gradFill/{A}gsLst/{A}gs/{A}schemeClr")
+                    if sf_el is not None:
+                        alpha_el = sf_el.find(f"{A}alpha")
+                        if alpha_el is not None and int(alpha_el.get("val", "100000")) < 50000:
+                            continue
+                        c_bb = get_bbox_in(sp_c)
+                        c_hex = theme_colors.get(sf_el.get("val"))
+                        if c_bb and c_hex:
+                            filled_containers.append((sp_c, c_bb, c_hex))
 
             def _effective_bg_hex(el):
                 own_sf = el.find(f"{P}spPr/{A}solidFill/{A}schemeClr")
@@ -632,7 +736,7 @@ def verify(
                     sc = rpr.find(f"{A}solidFill/{A}schemeClr") if rpr is not None else None
                     if sc is not None:
                         cslot = sc.get("val")
-                        if not is_art_mode and cslot == "accent2" and sz_pt is not None and sz_pt < 24.0:
+                        if eff_grammar == "swiss" and cslot == "accent2" and sz_pt is not None and sz_pt < 24.0:
                             issues["V18"].append(f"P{pnum:02d} {nm}: accent2 text at {sz_pt}pt < 24pt")
                         chex = theme_colors.get(cslot)
                         if chex:
@@ -665,7 +769,7 @@ def verify(
                         if len(para) > max_para_len:
                             issues["V17"].append(f"P{pnum:02d} {nm}: para len {len(para)} > {max_para_len}: '{para}'")
 
-                for m in re.finditer(r"([▲▼]?)([+−]\d+(?:\.\d+)?%?)", txt):
+                for m in re.finditer(r"([▲▼]\s*)?(?<![A-Za-z])([+−]\d+(?:\.\d+)?%?)", txt):
                     if not m.group(1):
                         issues["V20"].append(f"P{pnum:02d} {nm}: delta '{m.group(2)}' missing ▲/▼")
 
@@ -685,7 +789,7 @@ def verify(
             if not any(k in lname for k in ("封面", "封底")):
                 if not has_brow:
                     issues["V21"].append(f"P{pnum:02d}: missing PH_眉标")
-                if not (is_art_mode and lname.startswith("A")) and not has_header_line:
+                if eff_grammar == "swiss" and not has_header_line:
                     issues["V21"].append(f"P{pnum:02d}: missing header line")
                 if not has_slidenum:
                     issues["V21"].append(f"P{pnum:02d}: missing slide number")
@@ -747,7 +851,7 @@ def verify(
                             issues["V13"].append(f"P{pnum:02d}: table row {r_i} height {rh:.2f}in < 0.60in")
                     for tc in tbl.findall(f".//{A}tc"):
                         t_txt = "".join(t.text or "" for t in tc.findall(f".//{A}t"))
-                        for m in re.finditer(r"([▲▼]?)([+−]\d+(?:\.\d+)?%?)", t_txt):
+                        for m in re.finditer(r"([▲▼]\s*)?(?<![A-Za-z])([+−]\d+(?:\.\d+)?%?)", t_txt):
                             if not m.group(1):
                                 issues["V20"].append(f"P{pnum:02d} table: delta '{m.group(2)}' missing ▲/▼")
                         for b in BANNED_BRANDS:
@@ -775,8 +879,10 @@ def verify(
                 if ca.find(f"{C}majorGridlines") is not None:
                     issues["V22"].append(f"{cf}: vertical/category gridlines present")
             for bc in pa.findall(f"{C}barChart"):
-                if len(bc.findall(f"{C}ser")) > 3:
-                    issues["V22"].append(f"{cf}: barChart > 3 series")
+                grp_el = bc.find(f"{C}grouping")
+                max_ser = 4 if (grp_el is not None and grp_el.get("val") == "percentStacked") else 3
+                if len(bc.findall(f"{C}ser")) > max_ser:
+                    issues["V22"].append(f"{cf}: barChart > {max_ser} series")
             for lc in pa.findall(f"{C}lineChart"):
                 if len(lc.findall(f"{C}ser")) > 3:
                     issues["V22"].append(f"{cf}: lineChart > 3 series")
@@ -799,6 +905,9 @@ def verify(
         else:
             acc2_rgb = hex_to_rgb(theme_colors["accent2"])
             a2_r, a2_g, a2_b = acc2_rgb
+            lt2_rgb = hex_to_rgb(theme_colors.get("lt2", theme_colors["lt1"]))
+            l2_r, l2_g, l2_b = lt2_rgb
+            count_card_bg_as_ws = eff_grammar in ("bento", "brutalist", "hud")
             total_pixels = 0
             total_acc2_pixels = 0
             for idx, pth in enumerate(pngs):
@@ -809,18 +918,22 @@ def verify(
                 if im.size != (1920, 1080):
                     issues["V08"].append(f"P{pnum:02d}: PNG size {im.size[0]}x{im.size[1]} != 1920x1080")
                 im_s = im.resize((960, 540), Image.Resampling.NEAREST)
-                pix = im_s.get_flattened_data() if hasattr(im_s, "get_flattened_data") else im_s.getdata()
-                n_pix = len(pix)
+                n_pix = im_s.width * im_s.height
                 total_pixels += n_pix
+                colors = im_s.getcolors(maxcolors=n_pix)
+                if colors is None:
+                    from collections import Counter
+                    pix = im_s.get_flattened_data() if hasattr(im_s, "get_flattened_data") else im_s.getdata()
+                    colors = [(cnt, rgb) for rgb, cnt in Counter(pix).items()]
                 bg_cnt = 0
                 a2_cnt = 0
-                for r, g, b in pix:
-                    if abs(r - tb_r) <= 12 and abs(g - tb_g) <= 12 and abs(b - tb_b) <= 12:
-                        if delta_e((r, g, b), target_bg) <= 3.0:
-                            bg_cnt += 1
-                    elif abs(r - a2_r) <= 35 and abs(g - a2_g) <= 35 and abs(b - a2_b) <= 35:
-                        if delta_e((r, g, b), acc2_rgb) <= 12.0:
-                            a2_cnt += 1
+                for cnt, (r, g, b) in colors:
+                    if abs(r - tb_r) <= 12 and abs(g - tb_g) <= 12 and abs(b - tb_b) <= 12 and delta_e((r, g, b), target_bg) <= 3.0:
+                        bg_cnt += cnt
+                    elif count_card_bg_as_ws and abs(r - l2_r) <= 12 and abs(g - l2_g) <= 12 and abs(b - l2_b) <= 12 and delta_e((r, g, b), lt2_rgb) <= 3.0:
+                        bg_cnt += cnt
+                    elif abs(r - a2_r) <= 35 and abs(g - a2_g) <= 35 and abs(b - a2_b) <= 35 and delta_e((r, g, b), acc2_rgb) <= 12.0:
+                        a2_cnt += cnt
                 ws_pct = bg_cnt / n_pix * 100.0
                 a2_pct = a2_cnt / n_pix * 100.0
                 total_acc2_pixels += a2_cnt
@@ -830,7 +943,7 @@ def verify(
                     issues["V08"].append(f"P{pnum:02d}: whitespace {ws_pct:.1f}% < {req_ws:.0f}%")
 
             deck_acc2_pct = total_acc2_pixels / total_pixels * 100.0
-            max_acc2 = 12.0 if is_art_mode else 2.0
+            max_acc2 = 12.0 if is_art_mode else (4.0 if eff_grammar == "brutalist" else 2.0)
             if deck_acc2_pct > max_acc2:
                 issues["V19"].append(f"Deck-wide accent2 pixel share {deck_acc2_pct:.3f}% > {max_acc2:.1f}%")
             print("\n--- Rendered Pixel Metrics (1920x1080) ---")
@@ -842,7 +955,7 @@ def verify(
     tr_summary = ", ".join(f"{k}:{v}" for k, v in sorted(transition_kinds.items())) if transition_kinds else "none"
     print(f"\n=== V01–V26 Structural & Pixel Verification Summary (stage={stage}) ===")
     print(
-        f"Mode: {deck_mode} | Slides: {len(slide_meta)} | Charts: {chart_count_slides} | "
+        f"Mode: {deck_mode} | Grammar: {eff_grammar} | Slides: {len(slide_meta)} | Charts: {chart_count_slides} | "
         f"Tables: {table_count_slides} | Notes: {notes_count_slides}/{len(slide_meta)} | "
         f"Transitions: {tr_summary} | Media: {len(media_files)} | Min explicit font: {min_sz_found/100:.1f}pt"
     )
@@ -883,6 +996,7 @@ def verify(
             "preview_dir": os.path.abspath(preview_dir) if preview_dir else None,
             "stage": stage,
             "deck_mode": deck_mode,
+            "grammar": eff_grammar,
             "require_notes": require_notes,
             "require_disclaimer": require_disclaimer,
             "summary": {
@@ -923,8 +1037,24 @@ def main():
     parser.add_argument("--require-disclaimer", action="store_true", help="Require bottom-right disclaimer on all slides")
     parser.add_argument("--require-notes", action="store_true", help="Require native Speaker Notes on every slide (V26)")
     parser.add_argument("--expected-layouts-json", help="Optional JSON list of expected layout names per slide")
-    parser.add_argument("--allow-roundrect", action="store_true", help="Allow roundRect for Bento/Brutalist styles")
-    parser.add_argument("--deck-mode", choices=["data_report", "visual_art", "hybrid"], default="data_report", help="Verification track")
+    parser.add_argument(
+        "--grammar",
+        choices=["swiss", "bento", "brutalist", "hud", "gallery"],
+        default=None,
+        help="Visual surface grammar controlling V06/V07/V09/V11/V18/V21 (overrides --style-id and --deck-mode visual defaults)",
+    )
+    parser.add_argument(
+        "--style-id",
+        dest="style_id",
+        default=None,
+        help="Optional style ID (e.g. S05, S08, S09, S07, A01) to auto-resolve --grammar from registry/styles.json",
+    )
+    parser.add_argument(
+        "--allow-roundrect",
+        action="store_true",
+        help="[DEPRECATED] Alias for --grammar bento when --grammar is omitted",
+    )
+    parser.add_argument("--deck-mode", choices=["data_report", "visual_art", "hybrid"], default="data_report", help="Content & media track (orthogonal to --grammar)")
     parser.add_argument("--json", dest="json_out", help="Optional path to write structured validation.json report")
     args = parser.parse_args()
     if args.stage == "final" and not args.preview_dir:
@@ -940,6 +1070,8 @@ def main():
         stage=args.stage,
         require_notes=args.require_notes,
         json_out=args.json_out,
+        grammar=args.grammar,
+        style_id=args.style_id,
     )
 
 

@@ -208,12 +208,13 @@ def main():
             present = fname in out
             print(f"[{'PASS' if present else 'WARN'}] macOS Font registered: {fname}")
 
-    # 7. Bundled OOXML engine
-    engine_dir = Path(__file__).resolve().parent / "ooxml_engine"
+    # 7. Bundled OOXML engine & polish_ooxml.py
+    scripts_dir = Path(__file__).resolve().parent
+    engine_dir = scripts_dir / "ooxml_engine"
     val_py = engine_dir / "office" / "validate.py"
-    theme_js = engine_dir / "apply_theme.js"
-    if val_py.exists() and theme_js.exists():
-        print(f"[PASS] Bundled OOXML engine: {engine_dir}")
+    polish_py = scripts_dir / "polish_ooxml.py"
+    if val_py.exists() and polish_py.exists():
+        print(f"[PASS] Bundled OOXML validator & polish engine: {engine_dir}")
     else:
         print(f"[FAIL] Bundled OOXML engine incomplete at {engine_dir}")
         ok = False

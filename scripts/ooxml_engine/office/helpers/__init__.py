@@ -8,12 +8,8 @@ import zipfile
 from pathlib import Path, PureWindowsPath
 
 OOXML_FAMILY = {
-    ".docx": "docx",
-    ".dotx": "docx",
     ".pptx": "pptx",
     ".potx": "pptx",
-    ".xlsx": "xlsx",
-    ".xltx": "xlsx",
 }
 
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")

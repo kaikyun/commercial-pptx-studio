@@ -9,147 +9,91 @@
  * - Auto-resolves skill-local node_modules/pptxgenjs
  */
 
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
 const pptxgen = require("pptxgenjs");
-const { applyTheme } = require("./ooxml_engine/apply_theme.js");
+
+/**
+ * [DEPRECATED] Backward-compatible theme injection shim.
+ * Theme injection is now unified into scripts/polish_ooxml.py (--theme <theme.json>) in a single ZIP pass.
+ */
+async function applyTheme(deckPath, theme, outPath = deckPath) {
+  console.error("[DEPRECATED] applyTheme() is superseded by `polish_ooxml.py --theme <theme.json>`; delegating to polish_ooxml.py --theme-only.");
+  const skillRoot = path.resolve(__dirname, "..");
+  const venvPy = path.join(skillRoot, ".venv", "bin", "python");
+  const pyBin = fs.existsSync(venvPy) ? venvPy : "python3";
+  const polishScript = path.join(__dirname, "polish_ooxml.py");
+  const tmpTheme = path.join(os.tmpdir(), `pptx_theme_${process.pid}_${Date.now()}.json`);
+  fs.writeFileSync(tmpTheme, JSON.stringify(theme), "utf8");
+  try {
+    const args = [polishScript, deckPath, "--theme", tmpTheme, "--theme-only"];
+    if (outPath && outPath !== deckPath) args.push("--out", outPath);
+    execFileSync(pyBin, args, { stdio: "inherit" });
+  } finally {
+    if (fs.existsSync(tmpTheme)) fs.unlinkSync(tmpTheme);
+  }
+}
 const { addSlideNotes } = require("./diagram_atoms.js");
 const { ICON_NAMES, addIcon, listIcons } = require("./icon_registry.js");
+const {
+  loadStylesRegistry,
+  getStyleById,
+  resolvePolaritySlots,
+  brutalistHardShadowCardMasterObjs,
+  brutalistColorBandMasterObj,
+} = require("./surface_primitives.js");
 
 const FONT_MAJOR = "+mj-lt";
 const FONT_MINOR = "+mn-lt";
 
+// Disambiguated canonical layout IDs (AL01-AL08) with backward-compatible A01-A08 aliases
 const ART_LAYOUTS = {
-  A01: "A01_艺术封面",
-  A02: "A02_画廊大图叙事",
-  A03: "A03_三联摄影拼贴",
-  A04: "A04_大留白宣言引文",
-  A05: "A05_非对称图文画册",
-  A06: "A06_艺术目录序言",
-  A07: "A07_色块拼贴作品展",
-  A08: "A08_艺术封底",
+  AL01: "AL01_艺术封面",
+  AL02: "AL02_画廊大图叙事",
+  AL03: "AL03_三联摄影拼贴",
+  AL04: "AL04_大留白宣言引文",
+  AL05: "AL05_非对称图文画册",
+  AL06: "AL06_艺术目录序言",
+  AL07: "AL07_色块拼贴作品展",
+  AL08: "AL08_艺术封底",
+  // Legacy aliases (avoid colliding with style_id A01-A06 in new code; use AL01-AL08)
+  A01: "AL01_艺术封面",
+  A02: "AL02_画廊大图叙事",
+  A03: "AL03_三联摄影拼贴",
+  A04: "AL04_大留白宣言引文",
+  A05: "AL05_非对称图文画册",
+  A06: "AL06_艺术目录序言",
+  A07: "AL07_色块拼贴作品展",
+  A08: "AL08_艺术封底",
 };
 
-const ART_THEMES = {
-  SongInkEditorial: {
-    name: "SongInkEditorial",
-    engine: "art_layer_hybrid",
-    headFontFace: "Source Han Serif CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "F5F1E8", // 温润宣纸底
-      dk1: "1E2224", // 松烟深墨正文
-      dk2: "2C4A47", // 宋瓷石青主色
-      lt2: "EAE3D5", // 浅宣纸画框底
-      accent1: "2C4A47", // 石青青瓷
-      accent2: "B83B28", // 印泥朱砂点睛
-      accent3: "67635B", // 淡墨次要灰
-      accent4: "CFC7B8", // 宣纸细线灰
-      accent5: "3A6B5C", // 竹青绿
-      accent6: "A33224", // 赭红
-      hlink: "2C4A47",
-      folHlink: "67635B",
-    },
-  },
-  BauhausConstructivist: {
-    name: "BauhausConstructivist",
-    engine: "vector_art",
-    headFontFace: "Source Han Sans CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "F4F0E6",
-      dk1: "141414",
-      dk2: "1D3557",
-      lt2: "E6DFD1",
-      accent1: "1D3557",
-      accent2: "D62828",
-      accent3: "524E48",
-      accent4: "C9C1B2",
-      accent5: "E9B44C",
-      accent6: "9B2226",
-      hlink: "1D3557",
-      folHlink: "524E48",
-    },
-  },
-  NeoBrutalistZine: {
-    name: "NeoBrutalistZine",
-    engine: "vector_art",
-    headFontFace: "Source Han Sans CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "FFFDF4",
-      dk1: "0D0D0D",
-      dk2: "0D0D0D",
-      lt2: "FDE047",
-      accent1: "0D0D0D",
-      accent2: "E11D48",
-      accent3: "3F3F46",
-      accent4: "D4D4D8",
-      accent5: "16A34A",
-      accent6: "7C3AED",
-      hlink: "E11D48",
-      folHlink: "3F3F46",
-    },
-  },
-  ZenGalleryMinimal: {
-    name: "ZenGalleryMinimal",
-    engine: "art_layer_hybrid",
-    headFontFace: "Source Han Serif CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "F7F5F0",
-      dk1: "1C1B19",
-      dk2: "2B2926",
-      lt2: "ECE8DF",
-      accent1: "2B2926",
-      accent2: "9E3A2B",
-      accent3: "6E6A63",
-      accent4: "D4CFC4",
-      accent5: "3D6352",
-      accent6: "8C3B2B",
-      hlink: "2B2926",
-      folHlink: "6E6A63",
-    },
-  },
-  MonetGalleryOil: {
-    name: "MonetGalleryOil",
-    engine: "art_layer_hybrid",
-    headFontFace: "Source Han Serif CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "F6F5F0",
-      dk1: "1E262C",
-      dk2: "2F4858",
-      lt2: "E8ECE9",
-      accent1: "3B6273",
-      accent2: "C97B63",
-      accent3: "5E6B73",
-      accent4: "C8D0CE",
-      accent5: "5D8A78",
-      accent6: "B35A4A",
-      hlink: "2F4858",
-      folHlink: "5E6B73",
-    },
-  },
-  RetroFilmEditorial: {
-    name: "RetroFilmEditorial",
-    engine: "art_layer_hybrid",
-    headFontFace: "Source Han Serif CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "161513",
-      dk1: "F3EEE4",
-      dk2: "24211D",
-      lt2: "24211D",
-      accent1: "C4A77D",
-      accent2: "D95D39",
-      accent3: "A39B8F",
-      accent4: "3A352E",
-      accent5: "6B9E78",
-      accent6: "C94A4A",
-      hlink: "C4A77D",
-      folHlink: "A39B8F",
-    },
-  },
-};
+// Dynamically loaded from registry/styles.json (single source of truth)
+const ART_THEMES = (() => {
+  const reg = loadStylesRegistry();
+  const out = {};
+  for (const st of Object.values(reg.styles)) {
+    if (st.deck_mode === "visual_art") {
+      const entry = {
+        style_id: st.style_id,
+        name: st.name,
+        engine: st.render_engine,
+        grammar: st.grammar,
+        polarity: st.polarity,
+        headFontFace: st.headFontFace,
+        bodyFontFace: st.bodyFontFace,
+        colors: { ...st.colors },
+      };
+      out[st.name] = entry;
+      if (st.style_id === "A03") {
+        // Legacy key alias for backward compatibility
+        out.NeoBrutalistZine = entry;
+      }
+    }
+  }
+  return out;
+})();
 
 /**
  * Helper: Set a full-bleed textless art background image (Engine B) as the slide's true OOXML background
@@ -219,6 +163,7 @@ function createArtPresentation(opts = {}) {
   };
 
   const C = pres.SchemeColor;
+  const pol = resolvePolaritySlots(C, resolvedTheme);
 
   const galleryFooterObjects = () => {
     const objs = [
@@ -283,26 +228,22 @@ function createArtPresentation(opts = {}) {
   const a01Objs = [
     ...(useBoldVector
       ? [
-          {
-            rect: {
-              objectName: "DECO_构成主色块",
-              x: 8.6,
-              y: 0,
-              w: 4.733,
-              h: 7.5,
-              fill: { color: C.text2 },
-            },
-          },
-          {
-            rect: {
-              objectName: "DECO_构成点睛条",
-              x: 8.32,
-              y: 0.9,
-              w: 0.28,
-              h: 2.6,
-              fill: { color: C.accent2 },
-            },
-          },
+          brutalistColorBandMasterObj(C, {
+            name: "DECO_构成主色块",
+            x: 8.6,
+            y: 0,
+            w: 4.733,
+            h: 7.5,
+            fillSlot: C.text2,
+          }),
+          brutalistColorBandMasterObj(C, {
+            name: "DECO_构成点睛条",
+            x: 8.32,
+            y: 0.9,
+            w: 0.28,
+            h: 2.6,
+            fillSlot: C.accent2,
+          }),
         ]
       : []),
     {
@@ -384,7 +325,7 @@ function createArtPresentation(opts = {}) {
         y: 6.18,
         w: 5.2,
         h: 0,
-        line: { color: C.accent4, width: 0.6 },
+        line: { color: C.accent4, width: 0.5 },
       },
     },
     {
@@ -393,9 +334,9 @@ function createArtPresentation(opts = {}) {
           name: "PH_正文",
           type: "body",
           x: 0.82,
-          y: 6.34,
+          y: 6.32,
           w: 5.6,
-          h: 0.56,
+          h: 0.44,
           fontFace: FONT_MINOR,
           fontSize: 12,
           charSpacing: 0.8,
@@ -1033,35 +974,27 @@ function createArtPresentation(opts = {}) {
   });
 
   // ==========================================================================
-  // A07_色块拼贴作品展 — Engine A Bauhaus / Brutalist bold color-block composition
+  // AL07_色块拼贴作品展 — Engine A Bauhaus / Brutalist bold color-block composition
   // ==========================================================================
   pres.defineSlideMaster({
-    title: ART_LAYOUTS.A07,
+    title: ART_LAYOUTS.AL07,
     background: { color: C.background1 },
     objects: [
       ...galleryFooterObjects(),
-      // Hard-offset geometric shadow + primary color block (100% schemeClr vector!)
-      {
-        rect: {
-          objectName: "DECO_拼贴硬阴影",
-          x: 0.86,
-          y: 1.98,
-          w: 6.65,
-          h: 4.55,
-          fill: { color: C.text1 },
-        },
-      },
-      {
-        rect: {
-          objectName: "DECO_拼贴主画框",
-          x: 0.72,
-          y: 1.84,
-          w: 6.65,
-          h: 4.55,
-          fill: { color: C.background2 },
-          line: { color: C.text1, width: 2.0 },
-        },
-      },
+      // Shared brutalist hard-offset shadow + 2.5pt bold frame from surface_primitives.js
+      ...brutalistHardShadowCardMasterObjs(C, {
+        namePrefix: "拼贴主画框",
+        x: 0.72,
+        y: 1.84,
+        w: 6.65,
+        h: 4.55,
+        offsetX: 0.12,
+        offsetY: 0.12,
+        fillSlot: C.background2,
+        borderSlot: pol.brutalBorder,
+        shadowSlot: pol.brutalShadow,
+        borderPt: 2.5,
+      }),
       {
         placeholder: {
           options: {
@@ -1075,26 +1008,22 @@ function createArtPresentation(opts = {}) {
           text: "作品主视觉图",
         },
       },
-      {
-        rect: {
-          objectName: "DECO_构成主块",
-          x: 7.95,
-          y: 1.84,
-          w: 4.65,
-          h: 2.15,
-          fill: { color: C.text2 },
-        },
-      },
-      {
-        rect: {
-          objectName: "DECO_构成点睛块",
-          x: 7.95,
-          y: 4.24,
-          w: 1.35,
-          h: 2.15,
-          fill: { color: C.accent2 },
-        },
-      },
+      brutalistColorBandMasterObj(C, {
+        name: "DECO_构成主块",
+        x: 7.95,
+        y: 1.84,
+        w: 4.65,
+        h: 2.15,
+        fillSlot: C.text2,
+      }),
+      brutalistColorBandMasterObj(C, {
+        name: "DECO_构成点睛块",
+        x: 7.95,
+        y: 4.24,
+        w: 1.35,
+        h: 2.15,
+        fillSlot: C.accent2,
+      }),
       {
         placeholder: {
           options: {
@@ -1148,7 +1077,7 @@ function createArtPresentation(opts = {}) {
             fontFace: FONT_MAJOR,
             fontSize: 20,
             bold: true,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             lineSpacingMultiple: 1.35,
@@ -1182,11 +1111,11 @@ function createArtPresentation(opts = {}) {
   });
 
   // ==========================================================================
-  // A08_艺术封底 — Serene dark/mineral closing anchor
+  // AL08_艺术封底 — Polarity-invariant serene closing anchor
   // ==========================================================================
   pres.defineSlideMaster({
-    title: ART_LAYOUTS.A08,
-    background: { color: C.text2 },
+    title: ART_LAYOUTS.AL08,
+    background: { color: pol.heroBg },
     objects: [
       {
         placeholder: {
@@ -1201,7 +1130,7 @@ function createArtPresentation(opts = {}) {
             fontSize: 12,
             bold: true,
             charSpacing: 2.2,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             margin: 0,
@@ -1221,7 +1150,7 @@ function createArtPresentation(opts = {}) {
             fontFace: FONT_MAJOR,
             fontSize: 50,
             bold: true,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "bottom",
             margin: 0,
@@ -1250,7 +1179,7 @@ function createArtPresentation(opts = {}) {
             h: 0.8,
             fontFace: FONT_MAJOR,
             fontSize: 18,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             margin: 0,
@@ -1270,7 +1199,7 @@ function createArtPresentation(opts = {}) {
             fontFace: FONT_MINOR,
             fontSize: 12,
             charSpacing: 0.8,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             margin: 0,
@@ -1289,6 +1218,7 @@ module.exports = {
   applyTheme,
   ART_LAYOUTS,
   ART_THEMES,
+  getStyleById,
   FONT_MAJOR,
   FONT_MINOR,
   createArtPresentation,

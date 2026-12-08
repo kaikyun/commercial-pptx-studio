@@ -21,7 +21,7 @@ A = f"{{{A_NS}}}"
 
 SWAP_COLORS = {
     "lt1": "FFF5FA",      # distinct soft pink-white (distinct from white/warm paper/cool gray)
-    "dk1": "111111",
+    "dk1": "231942",      # deep indigo (distinct from black/charcoal dark backgrounds)
     "dk2": "3B0764",      # deep royal purple
     "lt2": "F3E8FF",
     "accent1": "3B0764",
@@ -113,14 +113,18 @@ def verify_rendered(src_pptx, swap_dir, slide_nums):
             print(f"  [SKIP] Slide {p} PNG not found in {swap_dir}")
             continue
         im = Image.open(sp).convert("RGB").resize((640, 360), Image.Resampling.NEAREST)
-        pix = list(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())
-        n = len(pix)
-        c_old_dk2 = sum(1 for px in pix if rgb_dist(px, old_dk2) < 15) / n * 100
-        c_old_lt1 = sum(1 for px in pix if rgb_dist(px, old_lt1) < 8) / n * 100
-        c_old_a2 = sum(1 for px in pix if rgb_dist(px, old_a2) < 22) / n * 100
-        c_new_dk2 = sum(1 for px in pix if rgb_dist(px, new_dk2) < 18) / n * 100
-        c_new_lt1 = sum(1 for px in pix if rgb_dist(px, new_lt1) < 10) / n * 100
-        c_new_a2 = sum(1 for px in pix if rgb_dist(px, new_a2) < 25) / n * 100
+        n = im.width * im.height
+        color_counts = im.getcolors(maxcolors=n)
+        if color_counts is None:
+            pix = list(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())
+            from collections import Counter
+            color_counts = [(cnt, px) for px, cnt in Counter(pix).items()]
+        c_old_dk2 = sum(cnt for cnt, px in color_counts if rgb_dist(px, old_dk2) < 15) / n * 100
+        c_old_lt1 = sum(cnt for cnt, px in color_counts if rgb_dist(px, old_lt1) < 8) / n * 100
+        c_old_a2 = sum(cnt for cnt, px in color_counts if rgb_dist(px, old_a2) < 22) / n * 100
+        c_new_dk2 = sum(cnt for cnt, px in color_counts if rgb_dist(px, new_dk2) < 18) / n * 100
+        c_new_lt1 = sum(cnt for cnt, px in color_counts if rgb_dist(px, new_lt1) < 10) / n * 100
+        c_new_a2 = sum(cnt for cnt, px in color_counts if rgb_dist(px, new_a2) < 25) / n * 100
         print(
             f"  P{p:02d} swap: old(dk2={c_old_dk2:.2f}%, lt1={c_old_lt1:.2f}%, a2={c_old_a2:.2f}%) | "
             f"new(dk2={c_new_dk2:.2f}%, lt1={c_new_lt1:.2f}%, a2={c_new_a2:.2f}%)"

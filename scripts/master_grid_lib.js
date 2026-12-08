@@ -10,8 +10,32 @@
  * NODE_PATH=<workspace>/node_modules (or install pptxgenjs globally) so Node resolves pptxgenjs.
  */
 
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
 const pptxgen = require("pptxgenjs");
-const { applyTheme } = require("./ooxml_engine/apply_theme.js");
+
+/**
+ * [DEPRECATED] Backward-compatible theme injection shim.
+ * Theme injection is now unified into scripts/polish_ooxml.py (--theme <theme.json>) in a single ZIP pass.
+ */
+async function applyTheme(deckPath, theme, outPath = deckPath) {
+  console.error("[DEPRECATED] applyTheme() is superseded by `polish_ooxml.py --theme <theme.json>`; delegating to polish_ooxml.py --theme-only.");
+  const skillRoot = path.resolve(__dirname, "..");
+  const venvPy = path.join(skillRoot, ".venv", "bin", "python");
+  const pyBin = fs.existsSync(venvPy) ? venvPy : "python3";
+  const polishScript = path.join(__dirname, "polish_ooxml.py");
+  const tmpTheme = path.join(os.tmpdir(), `pptx_theme_${process.pid}_${Date.now()}.json`);
+  fs.writeFileSync(tmpTheme, JSON.stringify(theme), "utf8");
+  try {
+    const args = [polishScript, deckPath, "--theme", tmpTheme, "--theme-only"];
+    if (outPath && outPath !== deckPath) args.push("--out", outPath);
+    execFileSync(pyBin, args, { stdio: "inherit" });
+  } finally {
+    if (fs.existsSync(tmpTheme)) fs.unlinkSync(tmpTheme);
+  }
+}
 const {
   DIAGRAM_ATOMS,
   addSlideNotes,
@@ -26,6 +50,12 @@ const {
   drawPyramidModel,
 } = require("./diagram_atoms.js");
 const { ICON_NAMES, addIcon, listIcons } = require("./icon_registry.js");
+const {
+  loadStylesRegistry,
+  getStyleById,
+  resolvePolaritySlots,
+} = require("./surface_primitives.js");
+const { defineGrammarMasters } = require("./grammar_masters.js");
 
 // ============================================================================
 // Swiss 12-Column Grid Math
@@ -51,105 +81,28 @@ function span(c1, c2) {
 }
 
 // ============================================================================
-// Verified Commercial Theme Presets (WCAG AA/AAA Calibrated, 12 OOXML Slots)
+// All 17 Commercial Theme Presets Loaded Dynamically from registry/styles.json
+// (WCAG AA/AAA Calibrated, 12 OOXML Slots, Polarity & Grammar Metadata Included)
 // ============================================================================
-const PRESET_THEMES = {
-  GalleryColdCobalt: {
-    name: "GalleryColdCobalt",
-    headFontFace: "Source Han Serif CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "F8F9FA",
-      dk1: "111318",
-      dk2: "141923",
-      lt2: "EBEEF2",
-      accent1: "1F2937",
-      accent2: "2563EB",
-      accent3: "525C68",
-      accent4: "BCC4CE",
-      accent5: "157347",
-      accent6: "B42318",
-      hlink: "1D4ED8",
-      folHlink: "525C68",
-    },
-  },
-  BankerEmeraldBronze: {
-    name: "BankerEmeraldBronze",
-    headFontFace: "Source Han Serif CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "F7F8F6",
-      dk1: "141716",
-      dk2: "12372A",
-      lt2: "E9EDE8",
-      accent1: "12372A",
-      accent2: "9A6728",
-      accent3: "555E5A",
-      accent4: "B8C1BC",
-      accent5: "1F6E4A",
-      accent6: "9E2A2B",
-      hlink: "12372A",
-      folHlink: "555E5A",
-    },
-  },
-  SwissEditorialMagazine: {
-    name: "SwissEditorialMagazine",
-    headFontFace: "Source Han Serif CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "F6F3EC",
-      dk1: "1A1A1A",
-      dk2: "17243E",
-      lt2: "ECE7DC",
-      accent1: "17243E",
-      accent2: "E4572E",
-      accent3: "6B6B66",
-      accent4: "B9B4A8",
-      accent5: "2E7D5B",
-      accent6: "A4262C",
-      hlink: "17243E",
-      folHlink: "6B6B66",
-    },
-  },
-  SwissKleinEditorial: {
-    name: "SwissKleinEditorial",
-    headFontFace: "Source Han Sans CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "FAFAF8",
-      dk1: "0A0A0A",
-      dk2: "002FA7",
-      lt2: "F0F0EE",
-      accent1: "0A0A0A",
-      accent2: "002FA7",
-      accent3: "595959",
-      accent4: "D4D4D2",
-      accent5: "157347",
-      accent6: "C81E1E",
-      hlink: "002FA7",
-      folHlink: "595959",
-    },
-  },
-  ConsultingExecutive: {
-    name: "ConsultingExecutive",
-    headFontFace: "Source Han Sans CN",
-    bodyFontFace: "Source Han Sans CN",
-    colors: {
-      lt1: "FFFFFF",
-      dk1: "111827",
-      dk2: "0A2540",
-      lt2: "F1F5F9",
-      accent1: "0A2540",
-      accent2: "0066CC",
-      accent3: "4B5563",
-      accent4: "CBD5E1",
-      accent5: "15803D",
-      accent6: "B91C1C",
-      hlink: "0066CC",
-      folHlink: "4B5563",
-    },
-  },
-};
+const PRESET_THEMES = (() => {
+  const reg = loadStylesRegistry();
+  const out = {};
+  for (const st of Object.values(reg.styles)) {
+    if (st.deck_mode !== "visual_art") {
+      out[st.name] = {
+        style_id: st.style_id,
+        name: st.name,
+        grammar: st.grammar,
+        verify_grammar: st.verify_grammar,
+        polarity: st.polarity,
+        headFontFace: st.headFontFace,
+        bodyFontFace: st.bodyFontFace,
+        colors: { ...st.colors },
+      };
+    }
+  }
+  return out;
+})();
 
 const LAYOUTS = {
   L01: "L01_封面",
@@ -199,12 +152,15 @@ function createGridPresentation(opts = {}) {
     showDisclaimer = false,
     disclaimerText = "示例数据，请替换",
     tocRows = 3,
-    theme = PRESET_THEMES.GalleryColdCobalt,
+    styleId,
+    grammar,
+    theme,
     headFontFace,
     bodyFontFace,
   } = opts;
 
-  const resolvedTheme = theme || PRESET_THEMES.GalleryColdCobalt;
+  const resolvedTheme = theme || (styleId ? getStyleById(styleId) : PRESET_THEMES.GalleryColdCobalt);
+  const resolvedGrammar = grammar || resolvedTheme.grammar || "swiss_editorial";
   const majorFont = headFontFace || resolvedTheme.headFontFace || "Source Han Serif CN";
   const minorFont = bodyFontFace || resolvedTheme.bodyFontFace || "Source Han Sans CN";
   const clampedTocRows = Math.max(2, Math.min(5, Number(tocRows) || 3));
@@ -222,6 +178,22 @@ function createGridPresentation(opts = {}) {
   };
 
   const C = pres.SchemeColor;
+  const pol = resolvePolaritySlots(C, resolvedTheme);
+
+  // Route non-Swiss commercial surface grammars to dedicated multi-grammar master builder
+  if (resolvedGrammar !== "swiss_editorial") {
+    defineGrammarMasters(pres, C, {
+      LAYOUTS,
+      grammar: resolvedGrammar,
+      resolvedTheme,
+      footerText,
+      coverBrow,
+      showDisclaimer,
+      disclaimerText,
+      tocRows: clampedTocRows,
+    });
+    return { pres, C, theme: resolvedTheme, grammar: resolvedGrammar };
+  }
 
   // Common light-page chrome (Header line y=0.90, Footer line y=6.90, Footer text, Optional Disclaimer, Slide Number)
   const lightChromeObjects = () => {
@@ -321,7 +293,7 @@ function createGridPresentation(opts = {}) {
                 fontFace: FONT_MINOR,
                 fontSize: 12,
                 charSpacing: 0.3,
-                color: C.background1,
+                color: pol.heroInk,
                 align: "right",
                 valign: "middle",
                 margin: 0,
@@ -366,11 +338,11 @@ function createGridPresentation(opts = {}) {
   });
 
   // ==========================================================================
-  // L01_封面 — Dark dk2 anchor, 54pt major title, accent2 short bar, vertical hairline
+  // L01_封面 — Polarity-invariant Hero anchor, 54pt major title, accent2 short bar
   // ==========================================================================
   pres.defineSlideMaster({
     title: LAYOUTS.L01,
-    background: { color: C.text2 },
+    background: { color: pol.heroBg },
     objects: [
       {
         placeholder: {
@@ -384,7 +356,7 @@ function createGridPresentation(opts = {}) {
             fontSize: 12,
             bold: true,
             charSpacing: 1.5,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             margin: 0,
@@ -403,7 +375,7 @@ function createGridPresentation(opts = {}) {
             fontFace: FONT_MAJOR,
             fontSize: 54,
             bold: true,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "bottom",
             lineSpacingMultiple: 1.05,
@@ -432,7 +404,7 @@ function createGridPresentation(opts = {}) {
             h: 0.75,
             fontFace: FONT_MAJOR,
             fontSize: 20,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             lineSpacingMultiple: 1.4,
@@ -448,7 +420,7 @@ function createGridPresentation(opts = {}) {
           y: 0.6,
           w: 0,
           h: 6.0,
-          line: { color: C.background1, width: 0.5 },
+          line: { color: pol.heroInk, width: 0.5 },
         },
       },
       {
@@ -463,7 +435,7 @@ function createGridPresentation(opts = {}) {
             fontFace: FONT_MINOR,
             fontSize: 12,
             charSpacing: 0.3,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             lineSpacingMultiple: 1.3,
@@ -601,7 +573,7 @@ function createGridPresentation(opts = {}) {
             fontSize: 160,
             bold: true,
             charSpacing: -2,
-            color: C.text2,
+            color: pol.isDark ? C.accent1 : C.text2,
             align: "left",
             valign: "top",
             lineSpacingMultiple: 0.9,
@@ -1366,11 +1338,11 @@ function createGridPresentation(opts = {}) {
   });
 
   // ==========================================================================
-  // L10_封底 — Dark dk2 closing anchor
+  // L10_封底 — Polarity-invariant closing anchor
   // ==========================================================================
   pres.defineSlideMaster({
     title: LAYOUTS.L10,
-    background: { color: C.text2 },
+    background: { color: pol.heroBg },
     objects: [
       {
         placeholder: {
@@ -1384,7 +1356,7 @@ function createGridPresentation(opts = {}) {
             fontSize: 12,
             bold: true,
             charSpacing: 1.5,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             margin: 0,
@@ -1403,7 +1375,7 @@ function createGridPresentation(opts = {}) {
             fontFace: FONT_MAJOR,
             fontSize: 54,
             bold: true,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "bottom",
             lineSpacingMultiple: 1.05,
@@ -1432,7 +1404,7 @@ function createGridPresentation(opts = {}) {
             h: 0.75,
             fontFace: FONT_MAJOR,
             fontSize: 20,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             lineSpacingMultiple: 1.4,
@@ -1452,7 +1424,7 @@ function createGridPresentation(opts = {}) {
             fontFace: FONT_MINOR,
             fontSize: 12,
             charSpacing: 0.3,
-            color: C.background1,
+            color: pol.heroInk,
             align: "left",
             valign: "top",
             lineSpacingMultiple: 1.3,
@@ -1467,7 +1439,7 @@ function createGridPresentation(opts = {}) {
           ...span(1, 12),
           y: 6.9,
           h: 0,
-          line: { color: C.background1, width: 0.5 },
+          line: { color: pol.heroInk, width: 0.5 },
         },
       },
       ...darkDisclaimerObj(),
@@ -1727,7 +1699,7 @@ function createGridPresentation(opts = {}) {
     slideNumber: lightSlideNum,
   });
 
-  return { pres, C, theme: resolvedTheme };
+  return { pres, C, theme: resolvedTheme, grammar: resolvedGrammar };
 }
 
 module.exports = {
@@ -1741,6 +1713,7 @@ module.exports = {
   span,
   LAYOUTS,
   PRESET_THEMES,
+  getStyleById,
   FONT_MAJOR,
   FONT_MINOR,
   createGridPresentation,

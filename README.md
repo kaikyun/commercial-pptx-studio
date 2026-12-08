@@ -9,7 +9,7 @@
   - **艺术视觉轨道（`visual_art` / `hybrid`）**：**引擎 A（纯原生矢量艺术母版：包豪斯/新粗野/孟菲斯）** + **引擎 B（无文字 AI 美术底图/摄影层 + 上层 100% 原生可编辑文字与可替换图框：宋代水墨/禅意画廊/印象派油画/复古胶片）**。
 - **先选风格 → 单页样版先行 → 双模式门禁**：环境快检 → 展示全量 23 款风格菜单选定风格 → **1 页代表性样版先行确认（强制卡点）** → **手动确认门禁 / AI 自动确认门禁二选一**（自动模式内置 2 次修复失败硬暂停、隐私与凭据零接触红线及临时中间产物自主清理清单） → 全篇自动验收与交付。
 - **买家真可编辑工程标准**：命名中文母版 + 语义 `PH_*` 占位符 + 100% `schemeClr` 主题色槽 + 思源宋体/黑体 CN（SIL OFL 1.1）`Hans`/`Hant` 绑定 + 字号红线 `≥ 12pt`，绝不压平文字。
-- **开箱即用质量验收引擎**：内置 Apache-2.0 OOXML 主题引擎与 39 项 XSD Schema 校验器，配套 `env_check.py`、`master_grid_lib.js`、`art_master_lib.js`、`polish_ooxml.py`、`verify_deck.py`（支持 `--deck-mode data_report|visual_art|hybrid`）、`test_theme_swap.py` 与 `generate_theme_skins.py`。
+- **开箱即用质量验收引擎**：内置 Apache-2.0 PPTX OOXML 校验器（`validate.py` + 15 个 PPTX 可达 XSD Schema），配套 `env_check.py`、`master_grid_lib.js`、`art_master_lib.js`、`polish_ooxml.py`（单遍 `--theme` 主题注入 + OOXML 精修）、`layout_preflight.py`（~15ms 孤字/表格折行预警）、`verify_deck.py`（960×540 `getcolors()` 0 误差加速 + `--grammar` / `--deck-mode` 正交校验）、`test_theme_swap.py` 与 `generate_theme_skins.py`。
 
 ## 目录结构
 
@@ -19,18 +19,30 @@ commercial-pptx-studio/
 ├── THIRD_PARTY_NOTICES.md        # 第三方开源协议归属声明
 ├── references/
 │   ├── workflow-and-gates.md     # 门禁审核清单、数据闭环验算与版本红线
-│   ├── style-catalog.md          # S01–S14 风格路由表与 12 槽位主题色 JSON
+│   ├── style-catalog.md          # 23 款风格索引（单源指向 registry/styles.json）
 │   ├── anti-ai-aesthetics.md     # 去 AI 味美学规范与 10 项渲染目检清单
-│   ├── grid-and-chart-spec.md    # 12 栏网格、L01–L12 母版与 V01–V25 标准
+│   ├── grid-and-chart-spec.md    # 12 栏网格、L01–L13 母版、高阶图表、72 矢量图标与 V01–V26 标准
 │   └── ooxml-pitfalls.md         # OOXML 中文绑定、PptxGenJS 与 macOS 渲染避坑
+├── registry/
+│   ├── styles.json               # 23 套极性无关风格 × 5 造型语法 × L01-L13/AL01-AL08 单一真相源
+│   ├── font_metrics.json         # 思源黑/宋拉丁/数字/标点实测字宽表（汉字按 1em）
+│   └── icons_custgeom.json       # 72 个 Tabler Icons (v3.56.0, MIT) 离线布尔并集 <a:custGeom> 纯填充图标表
 └── scripts/
-    ├── env_check.py              # 阶段 A0 环境与字体快检
-    ├── master_grid_lib.js        # 参数化 12 栏网格与 12 套命名母版库
-    ├── polish_ooxml.py           # 通用 OOXML 一步精修
-    ├── verify_deck.py            # V01–V25 结构与 1920×1080 像素验收
+    ├── compile_deck.js           # 声明式 deck_spec.json 编译器（跨 5 语法一键切换、combo/stacked_100、baselineKpi）
+    ├── surface_primitives.js     # 商业/艺术双轨共用造型原语 + formatBaselineNumber 同基线大数锁排
+    ├── grammar_masters.js        # keynote_bento / brutalist_poster / tech_hud 商业母版引擎
+    ├── master_grid_lib.js        # 12 栏瑞士网格与商业母版路由入口
+    ├── art_master_lib.js         # 艺术双引擎 AL01–AL08 母版库
+    ├── icon_registry.js          # 72 个 <a:custGeom> 纯填充单形状矢量图标渲染器
+    ├── build_icon_registry.py    # Tabler Icons 离线 Stroke-to-Outline + 2D 布尔并集编译器（构建期工具）
+    ├── polish_ooxml.py           # 单遍 --theme 主题注入 + OOXML 精修 + --bento-effects 柔和微光影
+    ├── layout_preflight.py       # 轻量字宽预演（5–8% 余量孤字/表格折行预警）
+    ├── verify_deck.py            # V01–V26 结构与 960×540 getcolors() 零误差像素验收
     ├── test_theme_swap.py        # V23/V24 一键换色/换字差异实测
     ├── generate_theme_skins.py   # 多皮肤批量衍生脚本
-    └── ooxml_engine/             # 内嵌 Apache-2.0 主题写入与 39 项 XSD 校验引擎
+    ├── env_check.py              # 阶段 S0 环境与字体快检
+    ├── user_state.py             # 首次初始化持久化、版权声明与第三方 MIT 许可声明自动生成
+    └── ooxml_engine/             # 内嵌 Apache-2.0 PPTX OOXML XSD 校验引擎（15 个 PPTX 可达 Schema）
 ```
 
 ## 本机环境前提（macOS / Linux）

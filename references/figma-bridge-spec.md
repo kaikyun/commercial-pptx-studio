@@ -26,7 +26,7 @@
    - 调用 `create_new_file` 前，须先加载 `figma-create-new-file` 技能；
    - 调用 `use_figma` 前，须先加载 `figma-use` 技能（操作 Figma Slides 时同步加载 `figma-use-slides`）。
 4. **终稿质量标准不变**：
-   - 无论上游是否经过 Figma，阶段 4 仍必须严格产出 **100% 原生可编辑 `.pptx`**（命名中文母版 + `PH_*` 占位符 + 100% `schemeClr` + 原生图表/三线表 + `polish_ooxml.py` + 39 项 OOXML XSD + `verify_deck.py` V01–V26 + `1920×1080` 渲染目检）。
+   - 无论上游是否经过 Figma，阶段 4 仍必须严格产出 **100% 原生可编辑 `.pptx`**（命名中文母版 + `PH_*` 占位符 + 100% `schemeClr` + 原生图表/三线表 + `polish_ooxml.py --theme` + `validate.py` OOXML 全量校验 + `verify_deck.py` V01–V26 + `1920×1080` 渲染目检）。
 
 ---
 
@@ -38,7 +38,7 @@
 2. **映射到 `commercial-pptx-studio` 参数**：
    - 将提取的主背景、正文墨色、卡片面、品牌主色、强调色映射至标准 12 槽位（`lt1`/`dk1`/`lt2`/`dk2`/`accent1..6`/`hlink`/`folHlink`），并用对比度规则校准正文 `≥ 4.5:1`、大字 `≥ 3.0:1`；
    - 将原稿字体映射为商用开源字体对（默认标题 `Source Han Serif CN` / 正文 `Source Han Sans CN`，纯现代无衬线风全用 `Source Han Sans CN`）；
-   - 记录画布主留白区、标题区高度、栏宽比例与卡片圆角/边框倾向（如 Bento 风格开启 `--allow-roundrect`）。
+   - 记录画布主留白区、标题区高度、栏宽比例与卡片圆角/边框倾向（如 Bento 风格在 `verify_deck.py` 中传入 `--grammar bento`）。
 3. **回流门禁 1 与门禁 2**：
    - 在门禁 1 确认单中展示提炼后的 12 槽位色表与版式映射；放行后直接进入门禁 2 生成 1 页原生 `.pptx` + `1920×1080` PNG 单页样版。
 

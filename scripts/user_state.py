@@ -8,6 +8,7 @@ Subcommands:
   status
   set-copyright --author "<作者名/店铺名>" --year "<20XX>" --allow-client-delivery <true|false>
   render-copyright [--out <path>]
+  render-third-party-notices [--out <path>]
   mark-env-ready [--summary-json '<json>']
   reset-env
   reset-copyright
@@ -22,6 +23,7 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parent.parent
 STATE_DIR = SKILL_DIR / ".local"
 STATE_FILE = STATE_DIR / "user_profile.json"
+ICONS_REGISTRY_FILE = SKILL_DIR / "registry" / "icons_custgeom.json"
 
 
 def utc_now() -> str:
@@ -78,6 +80,57 @@ def render_copyright_text(cfg: dict) -> str:
         "",
         "4. 示例数据说明",
         "模板中的所有数据和公司名称均为虚构示例，不构成任何经营建议，使用前请替换为真实数据。",
+        "",
+        "5. 第三方开源素材许可声明",
+        render_third_party_notices_text().strip(),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_third_party_notices_text() -> str:
+    """Render mandatory verbatim third-party open-source notices (Tabler Icons MIT) for commercial delivery packs."""
+    src = {}
+    if ICONS_REGISTRY_FILE.exists():
+        try:
+            reg = json.loads(ICONS_REGISTRY_FILE.read_text(encoding="utf-8"))
+            src = reg.get("source", {})
+        except Exception:
+            src = {}
+    pkg = src.get("package", "@tabler/icons")
+    ver = src.get("version", "3.56.0")
+    repo = src.get("repository", "https://github.com/tabler/tabler-icons")
+    lic_text = src.get("license_text") or (
+        "MIT License\n\n"
+        "Copyright (c) 2020-2026 Paweł Kuna\n\n"
+        "Permission is hereby granted, free of charge, to any person obtaining a copy\n"
+        "of this software and associated documentation files (the \"Software\"), to deal\n"
+        "in the Software without restriction, including without limitation the rights\n"
+        "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n"
+        "copies of the Software, and to permit persons to whom the Software is\n"
+        "furnished to do so, subject to the following conditions:\n\n"
+        "The above copyright notice and this permission notice shall be included in all\n"
+        "copies or substantial portions of the Software.\n\n"
+        "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n"
+        "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n"
+        "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n"
+        "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n"
+        "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n"
+        "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n"
+        "SOFTWARE."
+    )
+    lines = [
+        "【第三方开源素材许可与版权声明】",
+        "",
+        f"本模板中嵌入的部分原生矢量图标路径由开源项目 {pkg} (v{ver}) 经离线轮廓化转换而来，",
+        f"来源仓库：{repo}",
+        "原项目采用 MIT License（允许商用与修改，但须在分发副本中保留下方版权与许可声明原文）：",
+        "",
+        "------------------------------------------------------------",
+        lic_text.strip(),
+        "------------------------------------------------------------",
+        "",
+        "推荐配套字体：思源宋体 CN / 思源黑体 CN（Adobe 官方静态版，SIL Open Font License 1.1 可商用，未内嵌于 PPTX，请按需从官方仓库安装）。",
+        "（注：以上许可信息依据上游仓库 LICENSE 原文整理，仅供一般性合规参考，不构成法律意见。）",
     ]
     return "\n".join(lines) + "\n"
 
@@ -153,6 +206,18 @@ def cmd_render_copyright(args) -> int:
     return 0
 
 
+def cmd_render_third_party_notices(args) -> int:
+    text = render_third_party_notices_text()
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text, encoding="utf-8")
+        print(f"Rendered third-party open-source notices to {out_path}")
+    else:
+        print(text, end="")
+    return 0
+
+
 def cmd_mark_env_ready(args) -> int:
     state = load_state()
     summary = json.loads(args.summary_json) if args.summary_json else {}
@@ -202,6 +267,9 @@ def main() -> int:
     p_ren = sub.add_parser("render-copyright", help="Render formatted copyright notice from saved profile")
     p_ren.add_argument("--out", help="Optional output file path")
 
+    p_tpn = sub.add_parser("render-third-party-notices", help="Render mandatory verbatim Tabler Icons MIT notice for delivery packs")
+    p_tpn.add_argument("--out", help="Optional output file path (e.g. 开源许可与第三方声明.txt)")
+
     p_env = sub.add_parser("mark-env-ready", help="Record successful first-run env check")
     p_env.add_argument("--summary-json", help="Optional JSON summary string")
 
@@ -213,6 +281,7 @@ def main() -> int:
         "status": cmd_status,
         "set-copyright": cmd_set_copyright,
         "render-copyright": cmd_render_copyright,
+        "render-third-party-notices": cmd_render_third_party_notices,
         "mark-env-ready": cmd_mark_env_ready,
         "reset-env": cmd_reset_env,
         "reset-copyright": cmd_reset_copyright,

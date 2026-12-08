@@ -83,7 +83,7 @@ description: >-
        3. 第 2 条「购买者可以」中**是否保留**「在对客户的交付中使用修改后的成品」（是 / 否）
      - 收到用户回复后，调用 `<skill>/.venv/bin/python <skill>/scripts/user_state.py set-copyright --author "<作者名/店铺名>" --year "<年份>" --allow-client-delivery <true|false>` 持久化保存到 `<skill>/.local/user_profile.json`。
      - 若 `copyright_configured == true`：**直接自动复用已保存配置，严禁再次询问或要求重复填写**（除非用户主动提出修改）。
-   - **共享运行环境优先规则**：若本 Skill 目录存在共享虚拟环境 `<skill>/.venv/bin/python`，后续所有 Python 脚本（`polish_ooxml.py`、`validate.py`、`verify_deck.py`、`test_theme_swap.py`、`generate_theme_skins.py`）一律直接调用 `<skill>/.venv/bin/python`；`master_grid_lib.js`、`art_master_lib.js` 与 `apply_theme.js` 会自动解析本 Skill 目录的 `<skill>/node_modules`（含 `pptxgenjs`），无需在目标工作区重复安装依赖。
+   - **共享运行环境优先规则**：若本 Skill 目录存在共享虚拟环境 `<skill>/.venv/bin/python`，后续所有 Python 脚本（`polish_ooxml.py`、`validate.py`、`verify_deck.py`、`layout_preflight.py`、`test_theme_swap.py`、`generate_theme_skins.py`）一律直接调用 `<skill>/.venv/bin/python`；`master_grid_lib.js` 与 `art_master_lib.js` 会自动解析本 Skill 目录的 `<skill>/node_modules`（含 `pptxgenjs`），无需在目标工作区重复安装依赖。
 
 ### 阶段 1：先选风格 → 单页样版先行确认 → 门禁模式二选一（强制前置卡点）
 
@@ -105,7 +105,7 @@ description: >-
 4. **S1.3 门禁模式二选一询问 → `【门禁 3：选择后续门禁模式（强制卡点）】`**：
    - 单页样版获用户明确通过后，AI **必须先停下并明确询问用户**后续流程采用哪种门禁模式，收到明确选择后再继续执行：
      - **选项 A｜手动确认门禁**：沿用下方各预设人工确认门禁（门禁 4–7），每道门禁处硬暂停展示审核清单并等待用户逐一放行；
-     - **选项 B｜AI 自动确认门禁**：后续常规内容与排版门禁由 AI 依据既定验收标准（字号 ≥12pt、原生可编辑、39 项 OOXML/XSD 校验通过、1920×1080 渲染无重叠溢出）自动自检并放行，直至输出最终成品；若同一质量问题自动修复 **2 次** 仍未通过校验，必须硬暂停并向用户汇报，不得盲目循环；全程严格执行全局铁律第 5 条（隐私与凭据零接触红线）与第 6 条（中间产物自主清理及清理清单汇报）。
+     - **选项 B｜AI 自动确认门禁**：后续常规内容与排版门禁由 AI 依据既定验收标准（字号 ≥12pt、原生可编辑、`validate.py` OOXML 全量校验通过、1920×1080 渲染无重叠溢出）自动自检并放行，直至输出最终成品；若同一质量问题自动修复 **2 次** 仍未通过校验，必须硬暂停并向用户汇报，不得盲目循环；全程严格执行全局铁律第 5 条（隐私与凭据零接触红线）与第 6 条（中间产物自主清理及清理清单汇报）。
 
 ### 阶段 2：按已锁定风格匹配角色卡与带版式映射的大纲
 
@@ -126,35 +126,39 @@ description: >-
 ### 阶段 4：全篇构建、OOXML 精修与自动/视觉全检
 
 8. **S4 全篇生成、OOXML 精修与自动/视觉全检**（AI 自动执行）：
-   - 严格沿用门禁 2 已定调的单页样版母版与引擎直接生成全篇 `v1.pptx`（商业轨道复用 [master_grid_lib.js](./scripts/master_grid_lib.js)，内置 `L01`–`L13`、9 种原生矢量逻辑/咨询图解原子 [diagram_atoms.js](./scripts/diagram_atoms.js)、32 个纯原生几何矢量图标 [icon_registry.js](./scripts/icon_registry.js) 及 `addSlideNotes()` 演讲者备注；艺术轨道复用 [art_master_lib.js](./scripts/art_master_lib.js)，引擎 B 须按 [art-engine-spec.md](./references/art-engine-spec.md) 先顺序生成无文字艺术层并看图确认 0 伪字后再嵌入）。
+   - 严格沿用门禁 2 已定调的单页样版母版与引擎直接生成全篇 `v1.pptx`（**首选声明式编译**：输出 ~220 行 `deck_spec.json`〔显式指定 `style_id` 与 `layout_id`：`L01`–`L13` 或艺术轨 `AL01`–`AL08`〕，调用 [scripts/compile_deck.js](./scripts/compile_deck.js) `--polish` 一次完成 5 造型语法母版编译 + 单遍主题精修；底层基于 [registry/styles.json](./registry/styles.json)、共享原语 [surface_primitives.js](./scripts/surface_primitives.js)、[grammar_masters.js](./scripts/grammar_masters.js)、[master_grid_lib.js](./scripts/master_grid_lib.js) 与 [art_master_lib.js](./scripts/art_master_lib.js)，内置 9 种原生图解原子 [diagram_atoms.js](./scripts/diagram_atoms.js)、矢量图标 [icon_registry.js](./scripts/icon_registry.js) 及 `addSlideNotes()` 演讲者备注；引擎 B 须按 [art-engine-spec.md](./references/art-engine-spec.md) 先顺序生成无文字艺术层并看图确认 0 伪字后再嵌入）。
    - 依次调用内嵌引擎与精修/校验脚本：
-     1. 写入主题：[scripts/ooxml_engine/apply_theme.js](./scripts/ooxml_engine/apply_theme.js)
-     2. 精修 OOXML：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（同步写 `theme1.xml` 的 `latin`/`ea`/`Hans`/`Hant`、清空 `pitchFamily`/`charset`、全量 `srgbClr→schemeClr`（含 `notesSlides`）、`≥12pt` 兜底、传播 `PH_*` 占位符名、图表去噪与 XSD 严序、剥离遮挡占位符与空 ZIP 目录；按需附加 `--transition fade|morph|push` 与 `--animate fade_in`；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
-     3. **39 项 OOXML XSD 校验 + 早期结构快检**：`<skill>/.venv/bin/python <skill>/scripts/ooxml_engine/office/validate.py <out.pptx>`，渲染前可先跑 `verify_deck.py <out.pptx> --stage early [--require-notes]` 秒级排查 XML/字体/对比度/占位符问题。
-     4. **PDF 转换（macOS Apple Silicon 必带 `FONTCONFIG_FILE`；若运行环境启用了命令沙箱，仅对本条命令解除沙箱隔离）**：
+     1. **单遍主题注入与 OOXML 精修**：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（传入 `--theme <theme.json>` 单遍内存完成 5 项快速失败校验 + 12 槽位主题注入 + `theme1.xml` `latin`/`ea`/`Hans`/`Hant` 字体绑定 + 清空 `pitchFamily`/`charset` + 全量 `srgbClr→schemeClr`（含 `notesSlides`）+ `≥12pt` 兜底 + 传播 `PH_*` 占位符名 + 图表去噪与 XSD 严序 + 剥离遮挡占位符与空 ZIP 目录；按需附加 `--transition fade|morph|push` 与 `--animate fade_in`；使用 `compile_deck.js --polish` 时自动联动执行；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
+     2. **渲染前强制早检（必跑，先拦截结构与孤字隐患再渲染）**：
+        - `validate.py` OOXML 全量校验：`<skill>/.venv/bin/python <skill>/scripts/ooxml_engine/office/validate.py <out.pptx>`（覆盖 PPTX 15 项校验，必须 0 报错）；
+        - **强制必跑**早期结构快检：`<skill>/.venv/bin/python <skill>/scripts/verify_deck.py <out.pptx> --stage early --style-id <S01..S14|A01..A06> [--grammar swiss|bento|brutalist|hud|gallery] [--require-notes]`（自动从 `registry/styles.json` 映射造型语法与线宽白名单，先拦掉 `V17` 超字数、字体、对比度、占位符等问题）；
+        - 轻量字宽预演（5–8% 安全余量预警）：`<skill>/.venv/bin/python <skill>/scripts/layout_preflight.py <out.pptx>`（~15ms 事前预警高风险末行孤字与表格撑行，优先精简文案后再进入渲染）。
+     3. **PDF 转换（macOS Apple Silicon 必带 `FONTCONFIG_FILE`；若运行环境启用了命令沙箱，仅对本条命令解除沙箱隔离；多皮肤支持单次批量传多个 `.pptx` 共用一次 VCL 冷启）**：
         ```bash
         FONTCONFIG_FILE=/opt/homebrew/etc/fonts/fonts.conf /opt/homebrew/bin/soffice \
           -env:UserInstallation=file:///tmp/lo_studio_run --headless --norestore --nofirststartwizard \
-          --convert-to pdf --outdir <preview_dir> <out.pptx>
+          --convert-to pdf --outdir <preview_dir> <out.pptx> [<skin2.pptx> ...]
         ```
-     5. **字体核验与精确 1920×1080 转图**：
+     4. **字体核验与精确 1920×1080 转图**：
         ```bash
         /opt/homebrew/bin/pdffonts <preview_dir>/<name>.pdf
         /opt/homebrew/bin/pdftoppm -png -scale-to-x 1920 -scale-to-y 1080 <preview_dir>/<name>.pdf <preview_dir>/slide
         ```
-     6. **自动结构 + 像素全检 + 拼图总览**：运行 [scripts/verify_deck.py](./scripts/verify_deck.py)（`--stage final --json <validation.json>`，按页输出结构化校验结果，供选项 B 定向修复与归档；艺术轨道加 `--deck-mode visual_art`，混合加 `--deck-mode hybrid`；启用演讲者备注门禁时加 `--require-notes` 验证 V26；默认不要求右下角免责标注，开启时传 `--require-disclaimer`）、[scripts/test_theme_swap.py](./scripts/test_theme_swap.py)（纯矢量模式验证 V23/V24 一键换色换字），并运行 [scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py) 生成全套高清缩略图拼图总览 `contact_sheet.png`（兼作全局节奏目检与商品详情展示图）。
-     7. **AI 逐页目检**：调用当前工具的图片查看/多模态读取能力逐张审阅全部 1920×1080 PNG，对照 [anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 10 项清单与「工作室级审稿自检三问」；若有任何瑕疵，全篇问题改母版、单页问题改单页，递增保存为 `v2/v3…` 重验直至全通过（选项 B 下同一质量问题自动修复 2 次仍未通过必须硬暂停汇报）。
+     5. **自动结构 + 零误差像素全检 + 拼图总览**：运行 [scripts/verify_deck.py](./scripts/verify_deck.py)（`--stage final --style-id <style_id> --json <validation.json>`，960×540 `getcolors()` 0 误差像素门禁；艺术轨道加 `--deck-mode visual_art`，混合加 `--deck-mode hybrid`，显式 `--grammar` 优先决定视觉几何/线宽/圆角规则；启用演讲者备注门禁时加 `--require-notes`；默认不要求免责标注，开启时传 `--require-disclaimer`）、[scripts/test_theme_swap.py](./scripts/test_theme_swap.py)（纯矢量模式验证 V23/V24 一键换色换字），并运行 [scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py) 生成全套高清缩略图拼图总览 `contact_sheet.png`。
+     6. **AI 两级视觉审稿（兼顾效率与小字防漏检）**：
+        - **Tier 1（全局节奏与留白总览）**：先读取 `contact_sheet.png` 核验全篇配色节奏、留白与构图变化；
+        - **Tier 2（强制读取 `1920×1080` 原图精检，缩略图不可替代小字/表格细查）**：以下页面**必须逐张读取 `1920×1080` 原图**对照 [anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 10 项清单与「工作室级审稿自检三问」复核：① **每种新造型语法的首套成品：全页原图精检**；② **复用成熟语法时**：所有**图表页、图解页、表格页、密集文字页、引擎 B 艺术页**以及**任何触发 `layout_preflight.py` / `verify_deck.py` 预警或告警的页面**（仅复用成熟语法且零告警的低密度封面/过渡/封底页可依托拼图总览抽检）。若发现瑕疵，全篇问题改母版、单页问题改单页，递增保存为 `v2/v3…` 重验直至全通过（选项 B 下同一质量问题自动修复 2 次仍未通过必须硬暂停汇报）。
 
 ### 阶段 5：多皮肤衍生、中间产物清理与最终交付
 
 9. **S5 多皮肤衍生（按需）、清理与交付归档 → `【门禁 7：真机验收与终稿放行】`**：
-    - 若需多皮肤，运行 [scripts/generate_theme_skins.py](./scripts/generate_theme_skins.py) 仅替换 `theme1.xml` 衍生皮肤并复检。
+    - 若需多皮肤，运行 [scripts/generate_theme_skins.py](./scripts/generate_theme_skins.py) 仅替换 `theme1.xml` 衍生皮肤，并使用单次批量 `soffice --convert-to pdf skin1.pptx skin2.pptx ...` 统一转 PDF 复检。
     - **选项 B（AI 自动确认门禁）下**：可自主清理本次生成过程新产生的临时中间产物（缓存目录、过渡草稿、临时散图、一次性调试脚本），**严禁删除/覆盖原始输入、历史版本、最终成品与核心规范文档**，并在交付说明中如实列出**已清理文件/目录清单**，随后一次性交付最终成品包并提醒用户完成真机实测（AI 不代测 PowerPoint / 缺字回退；若启用了演讲者备注或 Morph/切换动效，提醒用户顺手复核备注栏与放映切换效果）。
     - **选项 A（手动确认门禁）下**：交付 PPTX、PDF、1920×1080 PNG、版本记录、自检报告、底图来源说明（引擎 B 时）与开源字体官方下载链接，提醒真机复核 PowerPoint/WPS 编辑性、缺字回退以及已启用的备注栏与放映切换动效，硬暂停等待用户真机实测与终稿放行。
 10. **S5.2 终稿结项：自动整理交付包并弹出 macOS 系统保存窗口**：
     - **触发条件（严禁提前触发）**：**仅限**在用户明确回复确认最终成品通过、且明确表示结束项目（如「确认通过，结束项目」）后触发；未收到明确结项指令前严禁拉起保存窗口。
       > **与选项 B 衔接规则**：选项 B 自动在工作区完成成品交付与临时产物清理，但严禁提前弹窗；仍须等待用户明确回复确认最终成品通过且结束项目后，才触发 `S5.2` 交付包整理与系统保存窗口（原选项 B 其余条款保持不变）。
-    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图、全套拼图总览 `contact_sheet.png` 及必要说明文档，并调用 `scripts/user_state.py render-copyright` 自动附入已持久化的【版权声明与使用授权】），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
+    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图、全套拼图总览 `contact_sheet.png` 及必要说明文档；调用 `scripts/user_state.py render-copyright` 自动附入已持久化的【版权声明与使用授权】，且**当成品内嵌了 Tabler 矢量图标时，强制调用 `scripts/user_state.py render-third-party-notices --out <交付包>/开源许可与第三方声明.txt`** 随交付包一并附带 `@tabler/icons` MIT 版权与许可原文），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
     - **自动弹出 macOS 原生保存 / 选目录窗口**：
       - 若交付物为**单个文件**（如终版 `.pptx` 或打包 `.zip`），调用 macOS 原生「另存为」窗口（`osascript` `choose file name`，预填规范文件名）；
       - 若交付物为**完整交付文件夹**（含 `.pptx`、PDF、预览图与文档），调用 macOS 原生「选择保存目录」窗口（`osascript` `choose folder`），由用户自主指定目标目录；
@@ -175,5 +179,6 @@ description: >-
 - **12 栏商业网格、原生图表/三线表、9 种逻辑/咨询图解原子与 V01–V26 验收标准**：[references/grid-and-chart-spec.md](./references/grid-and-chart-spec.md)
 - **OOXML 中文、原生切换/备注与 macOS 渲染避坑手册**：[references/ooxml-pitfalls.md](./references/ooxml-pitfalls.md)
 - **Figma 上游协同规范（可选：读链接 / 可视样版微调）**：[references/figma-bridge-spec.md](./references/figma-bridge-spec.md)
-- **扩展工具脚本**：[scripts/diagram_atoms.js](./scripts/diagram_atoms.js)（9 种逻辑/咨询图解原子 + 演讲者备注）、[scripts/icon_registry.js](./scripts/icon_registry.js)（32 个纯原生几何矢量图标）、[scripts/extract_brand_profile.py](./scripts/extract_brand_profile.py)（旧 PPT / 参考截图 / PDF 配色提炼）、[scripts/ingest_source.py](./scripts/ingest_source.py)（多格式源文档转 Markdown）、[scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py)（全套高清缩略图拼图总览 / 商品展示长图）
+- **单一真相源与声明式编译**：[registry/styles.json](./registry/styles.json)（23 套极性无关风格 × 5 套造型语法 × `L01`–`L13`/`AL01`–`AL08` 版式表；仅 `keynote_bento` 开启 `allow_subtle_effects`）、[scripts/compile_deck.js](./scripts/compile_deck.js)（声明式 `deck_spec.json` 编译器，支持 `bar`/`hbar`/`line`/`doughnut`/`combo` 双轴柱线组合图/`stacked_100` 100% 横向堆叠图、`directLabel` 直接标注与 `baselineKpi` 同基线多 Run 大数字锁排）、[scripts/surface_primitives.js](./scripts/surface_primitives.js)（商业/艺术双轨共用造型原语 + `formatBaselineNumber`）、[scripts/grammar_masters.js](./scripts/grammar_masters.js)（`keynote_bento` / `brutalist_poster` / `tech_hud` 商业母版）
+- **扩展工具脚本**：[scripts/layout_preflight.py](./scripts/layout_preflight.py)（基于 [registry/font_metrics.json](./registry/font_metrics.json) 的 ~15ms 孤字/表格折行 5–8% 余量预警）、[scripts/diagram_atoms.js](./scripts/diagram_atoms.js)（9 种逻辑/咨询图解原子 + 演讲者备注）、[scripts/icon_registry.js](./scripts/icon_registry.js)（72 个 `@tabler/icons` MIT 离线布尔并集 `<a:custGeom>` 纯填充单形状矢量图标，数据见 [registry/icons_custgeom.json](./registry/icons_custgeom.json)，商用分发须随交付包附 MIT 声明）、[scripts/extract_brand_profile.py](./scripts/extract_brand_profile.py)（旧 PPT / 参考截图 / PDF 配色提炼）、[scripts/ingest_source.py](./scripts/ingest_source.py)（多格式源文档转 Markdown）、[scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py)（全套高清缩略图拼图总览 / 商品展示长图）
 - **第三方开源协议声明**：[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)

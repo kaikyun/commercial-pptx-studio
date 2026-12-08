@@ -1,0 +1,759 @@
+#!/usr/bin/env node
+/**
+ * Declarative Deck Compiler for commercial-pptx-studio.
+ *
+ * Compiles a concise declarative `deck_spec.json` (~180-250 lines) into a 100% native editable
+ * 16:9 PowerPoint (.pptx) across ALL 23 styles and ALL 5 surface grammars (`swiss_editorial`,
+ * `keynote_bento`, `brutalist_poster`, `tech_hud`, `gallery_art`), eliminating per-deck hand-coded
+ * 2,600-line master & builder scripts.
+ *
+ * Usage:
+ *   node compile_deck.js <deck_spec.json> <out.pptx> \
+ *     [--style S08] [--polish] [--transition none|fade|morph|push] [--animate none|fade_in] \
+ *     [--theme-out theme.json] [--chart-specs-out chart_specs.json]
+ */
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
+
+const {
+  span,
+  LAYOUTS,
+  FONT_MAJOR,
+  FONT_MINOR,
+  createGridPresentation,
+  addSlideNotes,
+  drawOrderFlow,
+  drawLinkCausal,
+  drawParentTree,
+  drawMembershipGrid,
+  drawContrastSplit,
+  drawOverlapSynergy,
+  drawWaterfallBridge,
+  drawMatrix2x2,
+  drawPyramidModel,
+  addIcon,
+} = require("./master_grid_lib.js");
+const {
+  ART_LAYOUTS,
+  createArtPresentation,
+  addArtBackground,
+  addArtImage,
+} = require("./art_master_lib.js");
+const {
+  loadStylesRegistry,
+  getStyleById,
+  resolvePolaritySlots,
+  drawBentoCardOnSlide,
+  drawCapsuleBadgeOnSlide,
+  drawProgressBarOnSlide,
+  drawBrutalistCardOnSlide,
+  formatBaselineNumber,
+} = require("./surface_primitives.js");
+
+const DIAGRAM_HANDLERS = {
+  order: drawOrderFlow,
+  link: drawLinkCausal,
+  parent: drawParentTree,
+  membership: drawMembershipGrid,
+  contrast: drawContrastSplit,
+  overlap: drawOverlapSynergy,
+  waterfall: drawWaterfallBridge,
+  matrix_2x2: drawMatrix2x2,
+  pyramid: drawPyramidModel,
+};
+
+function resolveSchemeSlot(C, slotName, fallback) {
+  if (!slotName) return fallback;
+  const map = {
+    lt1: C.background1,
+    bg1: C.background1,
+    background1: C.background1,
+    lt2: C.background2,
+    bg2: C.background2,
+    background2: C.background2,
+    dk1: C.text1,
+    tx1: C.text1,
+    text1: C.text1,
+    dk2: C.text2,
+    tx2: C.text2,
+    text2: C.text2,
+    accent1: C.accent1,
+    accent2: C.accent2,
+    accent3: C.accent3,
+    accent4: C.accent4,
+    accent5: C.accent5,
+    accent6: C.accent6,
+  };
+  return map[slotName] || fallback;
+}
+
+function resolveColorHex(theme, slotOrHex, fallbackSlot = "accent1") {
+  if (!slotOrHex) return theme.colors[fallbackSlot];
+  if (/^[0-9A-Fa-f]{6}$/.test(slotOrHex)) return slotOrHex.toUpperCase();
+  const alias = { bg1: "lt1", bg2: "lt2", tx1: "dk1", tx2: "dk2", background1: "lt1", background2: "lt2", text1: "dk1", text2: "dk2" };
+  const key = alias[slotOrHex] || slotOrHex;
+  return theme.colors[key] || theme.colors[fallbackSlot];
+}
+
+function resolvePosition(pos, defaultPos) {
+  if (!pos) return { ...defaultPos };
+  const out = { ...defaultPos, ...pos };
+  if (Array.isArray(pos.cols) && pos.cols.length === 2) {
+    const s = span(pos.cols[0], pos.cols[1]);
+    out.x = s.x;
+    out.w = s.w;
+    delete out.cols;
+  }
+  return out;
+}
+
+function defaultChartRect(layoutId, slotIndex, grammar) {
+  const isSwiss = grammar === "swiss_editorial";
+  if (layoutId === "L05") {
+    return isSwiss
+      ? { ...span(5, 12), y: 2.38, h: 4.1 }
+      : { x: 5.26, y: 2.22, w: 7.29, h: 4.22 };
+  }
+  if (layoutId === "L06") {
+    if (slotIndex === 0) {
+      return isSwiss
+        ? { ...span(1, 6), y: 2.85, h: 3.0 }
+        : { x: 0.78, y: 2.66, w: 5.54, h: 3.24 };
+    }
+    return isSwiss
+      ? { ...span(7, 12), y: 2.85, h: 3.0 }
+      : { x: 7.01, y: 2.66, w: 5.54, h: 3.24 };
+  }
+  if (layoutId === "L12") {
+    return isSwiss
+      ? { ...span(1, 12), y: 2.28, h: 2.75 }
+      : { x: 0.78, y: 2.14, w: 11.77, h: 2.74 };
+  }
+  return { x: 0.78, y: 2.25, w: 11.77, h: 4.0 };
+}
+
+function defaultTableRect(grammar) {
+  return grammar === "swiss_editorial"
+    ? { ...span(5, 12), y: 2.4, h: 4.1 }
+    : { x: 4.92, y: 2.24, w: 7.63, h: 4.18 };
+}
+
+function normalizePlaceholderValue(val, C, pres) {
+  if (typeof val === "string") return val;
+  if (val && typeof val === "object" && !Array.isArray(val) && val.baselineKpi) {
+    const bk = val.baselineKpi;
+    return formatBaselineNumber(pres, bk.value, bk.unit || "", {
+      valueFont: bk.valueFont === "minor" ? FONT_MINOR : FONT_MAJOR,
+      unitFont: bk.unitFont === "major" ? FONT_MAJOR : FONT_MINOR,
+      valueSize: bk.valueSize || 56,
+      unitSize: bk.unitSize || 20,
+      valueColor: resolveSchemeSlot(C, bk.color, C.text1),
+      unitColor: resolveSchemeSlot(C, bk.unitColor, C.accent3),
+      unitSpace: bk.unitSpace !== undefined ? bk.unitSpace : true,
+      sublabel: bk.sublabel || null,
+      sublabelSize: bk.sublabelSize || 14,
+      sublabelBold: Boolean(bk.sublabelBold),
+      sublabelColor: resolveSchemeSlot(C, bk.sublabelColor, C.accent5),
+    });
+  }
+  if (Array.isArray(val)) {
+    if (val.length === 0) return "";
+    if (typeof val[0] === "string") {
+      return val.map((line, idx) => ({
+        text: line,
+        options: idx < val.length - 1 ? { breakLine: true } : {},
+      }));
+    }
+    // Rich run array: resolve semantic color slots & font aliases
+    return val.map((run) => {
+      const ro = { ...(run.options || {}) };
+      if (ro.color) ro.color = resolveSchemeSlot(C, ro.color, ro.color);
+      if (ro.fontFace === "major") ro.fontFace = FONT_MAJOR;
+      if (ro.fontFace === "minor") ro.fontFace = FONT_MINOR;
+      return { text: String(run.text ?? ""), options: ro };
+    });
+  }
+  return String(val ?? "");
+}
+
+function resolveMasterName(layoutId, isArt) {
+  const reg = loadStylesRegistry();
+  if (reg.layouts[layoutId]) {
+    return reg.layouts[layoutId].master_name;
+  }
+  if (isArt && ART_LAYOUTS[layoutId]) {
+    if (/^A0[1-8]$/.test(layoutId)) {
+      console.error(`[WARN] layout_id '${layoutId}' is deprecated; use 'AL${layoutId.slice(1)}' to avoid colliding with style_id.`);
+    }
+    return ART_LAYOUTS[layoutId];
+  }
+  if (!isArt && LAYOUTS[layoutId]) {
+    return LAYOUTS[layoutId];
+  }
+  return layoutId;
+}
+
+function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, slotIdx, chartCounter) {
+  const C = pres.SchemeColor;
+  const rect = resolvePosition(chartSpec.position, defaultChartRect(layoutId, slotIdx, grammar));
+  const kind = chartSpec.type || "bar";
+  const series = (chartSpec.series || []).map((s) => ({
+    name: s.name,
+    labels: s.labels,
+    values: s.values,
+  }));
+
+  const defaultPalette = (chartSpec.colorSlots || ["accent1", "accent2", "accent4", "accent3"]).map((slot) =>
+    resolveColorHex(theme, slot, "accent1")
+  );
+  const directLabel = Boolean(chartSpec.directLabel);
+  const baseOpts = {
+    x: rect.x,
+    y: rect.y,
+    w: rect.w,
+    h: rect.h,
+    chartColors: defaultPalette.slice(0, Math.max(1, kind === "doughnut" ? (series[0]?.values?.length || 4) : series.length)),
+    showTitle: false,
+    showLegend:
+      chartSpec.showLegend !== undefined
+        ? chartSpec.showLegend
+        : directLabel && series.length <= 1 && kind !== "doughnut" && kind !== "combo" && kind !== "stacked_100"
+        ? false
+        : series.length > 1 || kind === "doughnut" || kind === "combo" || kind === "stacked_100",
+    legendPos: chartSpec.legendPos || (kind === "doughnut" ? "r" : "t"),
+    legendFontFace: FONT_MINOR,
+    legendFontSize: 12,
+    legendColor: theme.colors.accent3,
+    catAxisLabelFontFace: FONT_MINOR,
+    catAxisLabelFontSize: 12,
+    catAxisLabelColor: theme.colors.accent3,
+    valAxisLabelFontFace: FONT_MINOR,
+    valAxisLabelFontSize: 12,
+    valAxisLabelColor: theme.colors.accent3,
+    valGridLine: { color: theme.colors.accent4, size: 0.5 },
+    catGridLine: { style: "none" },
+    showValue: chartSpec.showValue !== undefined ? chartSpec.showValue : (directLabel || kind !== "doughnut"),
+    dataLabelFontFace: FONT_MINOR,
+    dataLabelFontSize: 12,
+    dataLabelFontBold: true,
+    dataLabelColor: theme.colors.dk1,
+    ...(chartSpec.options || {}),
+  };
+
+  let autoPolishSpec = null;
+
+  if (kind === "bar") {
+    slide.addChart(pres.ChartType.bar, series, {
+      barDir: "col",
+      barGrouping: "clustered",
+      barGapWidthPct: 65,
+      dataLabelPosition: "outEnd",
+      ...baseOpts,
+    });
+  } else if (kind === "hbar") {
+    slide.addChart(pres.ChartType.bar, series, {
+      barDir: "bar",
+      barGrouping: "clustered",
+      barGapWidthPct: 75,
+      dataLabelPosition: "outEnd",
+      ...baseOpts,
+    });
+  } else if (kind === "stacked_100") {
+    const colorSlots = chartSpec.colorSlots || ["accent1", "accent2", "accent3", "accent4"];
+    const stackedPalette = colorSlots.map((slot) => resolveColorHex(theme, slot, "accent1"));
+    slide.addChart(pres.ChartType.bar, series, {
+      ...baseOpts,
+      barDir: "bar",
+      barGrouping: "percentStacked",
+      barGapWidthPct: 55,
+      chartColors: stackedPalette.slice(0, Math.max(1, series.length)),
+      valAxisHidden: true,
+      valGridLine: { style: "none" },
+      showPercent: false,
+      showValue: true,
+      dataLabelPosition: "ctr",
+      dataLabelFormatCode: chartSpec.dataLabelFormatCode || '0"%"',
+    });
+    autoPolishSpec = {
+      kind: "stacked_100",
+      series_colors: colorSlots.slice(0, Math.max(1, series.length)),
+    };
+  } else if (kind === "combo") {
+    const barSeries = (chartSpec.barSeries || []).map((s) => ({
+      name: s.name,
+      labels: s.labels,
+      values: s.values,
+    }));
+    const lineSeries = (chartSpec.lineSeries || []).map((s) => ({
+      name: s.name,
+      labels: s.labels,
+      values: s.values,
+    }));
+    if (!barSeries.length || !lineSeries.length) {
+      throw new Error("Chart type 'combo' requires both non-empty 'barSeries' and 'lineSeries'.");
+    }
+    const barSlots = chartSpec.barColors || ["accent1", "accent3"];
+    const lineSlots = chartSpec.lineColors || ["accent2", "accent5"];
+    const barHex = barSlots.map((s) => resolveColorHex(theme, s, "accent1"));
+    const lineHex = lineSlots.map((s) => resolveColorHex(theme, s, "accent2"));
+
+    const comboTypes = [
+      {
+        type: pres.ChartType.bar,
+        data: barSeries,
+        options: {
+          barDir: "col",
+          barGrouping: "clustered",
+          barGapWidthPct: 75,
+          chartColors: barHex.slice(0, barSeries.length),
+          showValue: chartSpec.showBarValue !== undefined ? chartSpec.showBarValue : true,
+          dataLabelPosition: chartSpec.barLabelPosition || "outEnd",
+          dataLabelFormatCode: chartSpec.barLabelFormatCode || chartSpec.primaryFormat || "#,##0",
+          dataLabelColor: theme.colors.dk1,
+        },
+      },
+      {
+        type: pres.ChartType.line,
+        data: lineSeries,
+        options: {
+          secondaryValAxis: true,
+          secondaryCatAxis: true,
+          lineSize: 2.25,
+          lineDataSymbol: "circle",
+          lineDataSymbolSize: 7,
+          chartColors: lineHex.slice(0, lineSeries.length),
+          showValue: chartSpec.showLineValue !== undefined ? chartSpec.showLineValue : true,
+          dataLabelPosition: chartSpec.lineLabelPosition || "t",
+          dataLabelFormatCode: chartSpec.lineLabelFormatCode || chartSpec.secondaryFormat || '0.0"%"',
+          dataLabelColor: lineHex[0],
+        },
+      },
+    ];
+
+    const { chartColors: _omitColors, ...comboBase } = baseOpts;
+    slide.addChart(comboTypes, {
+      ...comboBase,
+      catAxes: [
+        { catAxisHidden: false },
+        { catAxisHidden: true },
+      ],
+      valAxes: [
+        {
+          valAxisLabelFormatCode: chartSpec.primaryFormat || "#,##0",
+          valAxisMinVal: chartSpec.primaryMin !== undefined ? chartSpec.primaryMin : 0,
+          ...(chartSpec.primaryMax !== undefined ? { valAxisMaxVal: chartSpec.primaryMax } : {}),
+          valGridLine: { color: theme.colors.accent4, size: 0.5 },
+        },
+        {
+          valAxisLabelFormatCode: chartSpec.secondaryFormat || '0.0"%"',
+          ...(chartSpec.secondaryMin !== undefined ? { valAxisMinVal: chartSpec.secondaryMin } : {}),
+          ...(chartSpec.secondaryMax !== undefined ? { valAxisMaxVal: chartSpec.secondaryMax } : {}),
+          valGridLine: { style: "none" },
+          valAxisLabelColor: lineHex[0],
+        },
+      ],
+    });
+    autoPolishSpec = {
+      kind: "combo",
+      bar_colors: barSlots.slice(0, barSeries.length),
+      line_colors: lineSlots.slice(0, lineSeries.length),
+      secondary_axis_color: lineSlots[0],
+    };
+  } else if (kind === "line") {
+    slide.addChart(pres.ChartType.line, series, {
+      lineSize: 2.25,
+      lineDataSymbol: "circle",
+      lineDataSymbolSize: 6,
+      dataLabelPosition: "t",
+      ...baseOpts,
+    });
+  } else if (kind === "doughnut") {
+    slide.addChart(pres.ChartType.doughnut, series, {
+      holeSize: 70,
+      showPercent: true,
+      showValue: false,
+      ...baseOpts,
+    });
+    if (chartSpec.centerKpi) {
+      const ck = chartSpec.centerKpi;
+      const holeH = 0.86;
+      const cy = Number((rect.y + rect.h / 2 - holeH / 2).toFixed(3));
+      // On Swiss 12-col grid, snap doughnut center KPI cleanly onto grid columns (cols 3-4)
+      let cx, holeW;
+      if (grammar === "swiss_editorial" && layoutId === "L06" && slotIdx === 0) {
+        const gs = span(3, 4);
+        cx = gs.x;
+        holeW = gs.w;
+      } else {
+        holeW = Math.min(1.8, rect.w * 0.34);
+        const cxShift = ck.cxShift !== undefined ? ck.cxShift : (baseOpts.legendPos === "r" ? -rect.w * 0.06 : 0);
+        cx = Number((rect.x + rect.w / 2 - holeW / 2 + cxShift).toFixed(3));
+      }
+      slide.addText(
+        [
+          {
+            text: String(ck.value || ""),
+            options: { fontFace: FONT_MAJOR, fontSize: ck.valueSize || 22, bold: true, color: C.text1, breakLine: true },
+          },
+          {
+            text: String(ck.label || ""),
+            options: { fontFace: FONT_MINOR, fontSize: 12, color: C.accent3 },
+          },
+        ],
+        {
+          objectName: "FIX_环形居中数",
+          x: cx,
+          y: cy,
+          w: holeW,
+          h: holeH,
+          align: "center",
+          valign: "middle",
+          margin: 0,
+        }
+      );
+    }
+  } else {
+    throw new Error(`Unsupported chart type '${kind}' in compile_deck.js.`);
+  }
+
+  chartCounter.idx += 1;
+  const mergedPolishSpec = autoPolishSpec || chartSpec.polishSpec
+    ? { ...(autoPolishSpec || {}), ...(chartSpec.polishSpec || {}) }
+    : null;
+  if (mergedPolishSpec) {
+    chartCounter.specs[`ppt/charts/chart${chartCounter.idx}.xml`] = mergedPolishSpec;
+  }
+}
+
+function renderTableOnSlide(slide, pres, theme, grammar, tblSpec) {
+  const C = pres.SchemeColor;
+  const rect = resolvePosition(tblSpec.position, defaultTableRect(grammar));
+  const headers = tblSpec.headers || [];
+  const rows = tblSpec.rows || [];
+  const totalRows = 1 + rows.length;
+  const rowH = Math.max(0.6, tblSpec.rowH || Number(Math.min(0.72, rect.h / Math.max(1, totalRows)).toFixed(2)));
+
+  const tblData = [];
+  tblData.push(
+    headers.map((h, ci) => ({
+      text: String(h),
+      options: {
+        fontFace: FONT_MINOR,
+        fontSize: 12,
+        bold: true,
+        color: C.text1,
+        fill: { color: C.background2 },
+        align: ci === 0 ? "left" : tblSpec.align?.[ci] || "right",
+        valign: "middle",
+        border: [
+          { type: "solid", color: C.text1, pt: 0.75 },
+          { type: "none" },
+          { type: "solid", color: C.text1, pt: 0.75 },
+          { type: "none" },
+        ],
+      },
+    }))
+  );
+
+  rows.forEach((r, ri) => {
+    const isLast = ri === rows.length - 1;
+    const isTotal = Boolean(tblSpec.highlightLastRow && isLast);
+    tblData.push(
+      r.map((cell, ci) => {
+        const cellObj = typeof cell === "object" && cell !== null ? cell : { text: String(cell ?? "") };
+        const txt = String(cellObj.text ?? "");
+        let color = resolveSchemeSlot(C, cellObj.color, C.text1);
+        if (!cellObj.color) {
+          if (txt.includes("▲")) color = C.accent5;
+          else if (txt.includes("▼")) color = C.accent6;
+        }
+        return {
+          text: txt,
+          options: {
+            fontFace: FONT_MINOR,
+            fontSize: 13,
+            bold: isTotal || Boolean(cellObj.bold) || ci === 0,
+            color,
+            fill: { color: isTotal ? C.background2 : C.background1 },
+            align: cellObj.align || (ci === 0 ? "left" : tblSpec.align?.[ci] || "right"),
+            valign: "middle",
+            border: [
+              { type: "none" },
+              { type: "none" },
+              { type: "solid", color: isLast ? C.text1 : C.accent4, pt: isLast ? 0.75 : 0.5 },
+              { type: "none" },
+            ],
+          },
+        };
+      })
+    );
+  });
+
+  const colW =
+    Array.isArray(tblSpec.colW) && tblSpec.colW.length === headers.length
+      ? tblSpec.colW
+      : headers.map(() => Number((rect.w / Math.max(1, headers.length)).toFixed(3)));
+
+  slide.addTable(tblData, {
+    x: rect.x,
+    y: rect.y,
+    w: rect.w,
+    colW,
+    rowH,
+    margin: [4.3, 5.8, 4.3, 5.8], // pt -> 0.06in / 0.08in (verified by polish_ooxml.py)
+  });
+}
+
+async function compileDeck(specPath, outPath, cliOpts = {}) {
+  const spec = JSON.parse(fs.readFileSync(specPath, "utf8"));
+  const styleId = cliOpts.styleOverride || spec.style_id;
+  if (!styleId) {
+    throw new Error("deck_spec.json must specify 'style_id' (e.g. 'S08', 'S02-A', 'S09', 'S07', 'A01').");
+  }
+  const style = getStyleById(styleId);
+  const isArt = style.deck_mode === "visual_art";
+  const meta = spec.meta || {};
+  const deckOpts = spec.options || {};
+
+  let pres, C, theme, grammar;
+  if (isArt) {
+    const res = createArtPresentation({
+      title: meta.title || "艺术视觉模板_v1",
+      subject: meta.subject || "",
+      author: meta.author || "",
+      footerText: meta.footerText || "艺术策展与品牌提案 · 2026",
+      showDisclaimer: Boolean(meta.showDisclaimer),
+      theme: style,
+      renderEngine: style.render_engine,
+    });
+    ({ pres, C, theme } = res);
+    grammar = style.grammar;
+  } else {
+    const res = createGridPresentation({
+      title: meta.title || "商业汇报模板_v1",
+      subject: meta.subject || "",
+      author: meta.author || "",
+      company: meta.company || "",
+      footerText: meta.footerText || "年度经营总结 · 2026",
+      coverBrow: meta.coverBrow || "2026 / 年度经营报告",
+      showDisclaimer: Boolean(meta.showDisclaimer),
+      tocRows: meta.tocRows || 3,
+      styleId: style.style_id,
+      grammar: cliOpts.grammarOverride || spec.grammar || style.grammar,
+      theme: style,
+    });
+    ({ pres, C, theme, grammar } = res);
+  }
+
+  const pol = resolvePolaritySlots(C, theme);
+  const chartCounter = { idx: 0, specs: {} };
+
+  for (let i = 0; i < (spec.slides || []).length; i++) {
+    const sc = spec.slides[i];
+    const layoutId = sc.layout_id || sc.layout;
+    if (!layoutId) {
+      throw new Error(`Slide #${i + 1} missing required 'layout_id'.`);
+    }
+    const masterName = resolveMasterName(layoutId, isArt);
+    const slide = pres.addSlide({ masterName });
+
+    if (sc.artBackground) {
+      addArtBackground(slide, sc.artBackground);
+    }
+
+    // Populate semantic PH_* placeholders
+    const phs = sc.placeholders || {};
+    for (const [phName, phVal] of Object.entries(phs)) {
+      slide.addText(normalizePlaceholderValue(phVal, C, pres), { placeholder: phName });
+    }
+
+    // Native charts
+    if (Array.isArray(sc.charts)) {
+      sc.charts.forEach((chSpec, idx) => {
+        renderChartOnSlide(slide, pres, theme, grammar, layoutId, chSpec, idx, chartCounter);
+      });
+    }
+
+    // Native three-line tables
+    if (Array.isArray(sc.tables)) {
+      sc.tables.forEach((tblSpec) => {
+        renderTableOnSlide(slide, pres, theme, grammar, tblSpec);
+      });
+    }
+
+    // Native vector logic/consulting diagram atoms (L13)
+    if (Array.isArray(sc.diagrams)) {
+      sc.diagrams.forEach((diag) => {
+        const fn = DIAGRAM_HANDLERS[diag.atom];
+        if (!fn) {
+          throw new Error(`Slide #${i + 1}: unknown diagram atom '${diag.atom}'. Allowed: ${Object.keys(DIAGRAM_HANDLERS).join(", ")}`);
+        }
+        fn(slide, pres, diag.data || {});
+      });
+    }
+
+    // Native <a:custGeom> pure-fill Tabler vector icons
+    if (Array.isArray(sc.icons)) {
+      sc.icons.forEach((ic) => {
+        addIcon(slide, pres, ic.name, {
+          x: ic.x,
+          y: ic.y,
+          size: ic.size || 0.36,
+          color: resolveSchemeSlot(C, ic.colorSlot, C.accent2),
+          badgeBg: ic.badgeBg || ic.bgSlot ? resolveSchemeSlot(C, ic.badgeBg || ic.bgSlot, C.background2) : null,
+          badgeShape: ic.badgeShape || "square",
+        });
+      });
+    }
+
+    // Optional surface extras (progress bars, capsule badges, art images)
+    if (Array.isArray(sc.extras)) {
+      sc.extras.forEach((ex, idx) => {
+        if (ex.kind === "progress_bar") {
+          drawProgressBarOnSlide(slide, pres, {
+            namePrefix: ex.name || `BAR_${i + 1}_${idx + 1}`,
+            x: ex.x,
+            y: ex.y,
+            w: ex.w,
+            h: ex.h || 0.1,
+            ratio: ex.ratio,
+            trackSlot: resolveSchemeSlot(C, ex.trackSlot, C.accent4),
+            fillSlot: resolveSchemeSlot(C, ex.fillSlot, C.accent1),
+          });
+        } else if (ex.kind === "capsule_badge") {
+          drawCapsuleBadgeOnSlide(slide, pres, {
+            name: ex.name || `FIX_胶囊_${i + 1}_${idx + 1}`,
+            x: ex.x,
+            y: ex.y,
+            w: ex.w,
+            h: ex.h || 0.3,
+            text: ex.text || "",
+            fillSlot: resolveSchemeSlot(C, ex.fillSlot, C.accent1),
+            textSlot: resolveSchemeSlot(C, ex.textSlot, pol.isDark ? C.background1 : C.background1),
+            fontSize: ex.fontSize || 12,
+          });
+        } else if (ex.kind === "bento_card") {
+          drawBentoCardOnSlide(slide, pres, {
+            name: ex.name || `DECO_BENTO_附加卡_${idx + 1}`,
+            x: ex.x,
+            y: ex.y,
+            w: ex.w,
+            h: ex.h,
+            fillSlot: resolveSchemeSlot(C, ex.fillSlot, C.background2),
+            borderSlot: resolveSchemeSlot(C, ex.borderSlot, C.accent4),
+          });
+        } else if (ex.kind === "brutalist_card") {
+          drawBrutalistCardOnSlide(slide, pres, {
+            namePrefix: ex.name || `附加框_${idx + 1}`,
+            x: ex.x,
+            y: ex.y,
+            w: ex.w,
+            h: ex.h,
+            fillSlot: resolveSchemeSlot(C, ex.fillSlot, C.background2),
+            borderSlot: resolveSchemeSlot(C, ex.borderSlot, pol.brutalBorder),
+            shadowSlot: resolveSchemeSlot(C, ex.shadowSlot, pol.brutalShadow),
+          });
+        } else if (ex.kind === "art_image" && ex.path) {
+          addArtImage(slide, {
+            path: ex.path,
+            x: ex.x,
+            y: ex.y,
+            w: ex.w,
+            h: ex.h,
+            objectName: ex.name || `ART_作品图_${idx + 1}`,
+          });
+        }
+      });
+    }
+
+    if (sc.notes) {
+      addSlideNotes(slide, sc.notes);
+    }
+  }
+
+  fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+  await pres.writeFile({ fileName: outPath });
+
+  const themePayload = {
+    name: style.name,
+    headFontFace: style.headFontFace,
+    bodyFontFace: style.bodyFontFace,
+    colors: style.colors,
+  };
+  if (cliOpts.themeOut) {
+    fs.writeFileSync(cliOpts.themeOut, JSON.stringify(themePayload, null, 2), "utf8");
+  }
+  if (cliOpts.chartSpecsOut) {
+    fs.writeFileSync(cliOpts.chartSpecsOut, JSON.stringify(chartCounter.specs, null, 2), "utf8");
+  }
+
+  console.log(
+    `Compiled ${spec.slides.length} slides -> ${outPath} (style=${style.style_id}/${style.name}, grammar=${grammar})`
+  );
+
+  if (cliOpts.polish) {
+    const skillRoot = path.resolve(__dirname, "..");
+    const venvPy = path.join(skillRoot, ".venv", "bin", "python");
+    const pyBin = fs.existsSync(venvPy) ? venvPy : "python3";
+    const polishScript = path.join(__dirname, "polish_ooxml.py");
+    const tmpTheme = path.join(os.tmpdir(), `compile_theme_${process.pid}_${Date.now()}.json`);
+    const tmpCharts = path.join(os.tmpdir(), `compile_charts_${process.pid}_${Date.now()}.json`);
+    fs.writeFileSync(tmpTheme, JSON.stringify(themePayload), "utf8");
+    const hasChartSpecs = Object.keys(chartCounter.specs).length > 0;
+    if (hasChartSpecs) fs.writeFileSync(tmpCharts, JSON.stringify(chartCounter.specs), "utf8");
+    try {
+      const pArgs = [polishScript, outPath];
+      if (hasChartSpecs) pArgs.push(tmpCharts);
+      pArgs.push("--theme", tmpTheme);
+      const enableBentoEffects =
+        grammar === "keynote_bento" && !cliOpts.noBentoEffects && deckOpts.bentoEffects !== false;
+      if (enableBentoEffects) pArgs.push("--bento-effects");
+      const transition = cliOpts.transition || deckOpts.transition || "none";
+      const animate = cliOpts.animate || deckOpts.animate || "none";
+      if (transition && transition !== "none") pArgs.push("--transition", transition);
+      if (animate && animate !== "none") pArgs.push("--animate", animate);
+      execFileSync(pyBin, pArgs, { stdio: "inherit" });
+    } finally {
+      if (fs.existsSync(tmpTheme)) fs.unlinkSync(tmpTheme);
+      if (fs.existsSync(tmpCharts)) fs.unlinkSync(tmpCharts);
+    }
+  }
+}
+
+function parseArgs(argv) {
+  const pos = [];
+  const opts = { polish: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--style") opts.styleOverride = argv[++i];
+    else if (a === "--grammar") opts.grammarOverride = argv[++i];
+    else if (a === "--out" || a === "-o") opts.outOverride = argv[++i];
+    else if (a === "--polish") opts.polish = true;
+    else if (a === "--no-bento-effects") opts.noBentoEffects = true;
+    else if (a === "--transition") opts.transition = argv[++i];
+    else if (a === "--animate") opts.animate = argv[++i];
+    else if (a === "--theme-out") opts.themeOut = argv[++i];
+    else if (a === "--chart-specs-out") opts.chartSpecsOut = argv[++i];
+    else pos.push(a);
+  }
+  return { specPath: pos[0], outPath: opts.outOverride || pos[1], opts };
+}
+
+if (require.main === module) {
+  const { specPath, outPath, opts } = parseArgs(process.argv.slice(2));
+  if (!specPath || !outPath) {
+    console.error(
+      "Usage: node compile_deck.js <deck_spec.json> <out.pptx> [--style S08] [--polish] [--transition morph] [--animate fade_in]"
+    );
+    process.exit(2);
+  }
+  compileDeck(specPath, outPath, opts).catch((err) => {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = { compileDeck };

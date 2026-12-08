@@ -6,7 +6,7 @@ Extract reusable Brand Profile (12 theme colors, fonts, canvas, layout inventory
   - .pdf                      : Poppler pdftoppm (first 3 pages) -> perceptual palette clustering + WCAG AA 12-slot synthesis
 
 Supports the 4-layer separation (Brand / Style / Layout / Deck):
-Outputs a JSON profile whose `theme` block plugs directly into apply_theme.js / generate_theme_skins.py.
+Outputs a JSON profile whose `theme` block plugs directly into polish_ooxml.py --theme / generate_theme_skins.py.
 
 Usage:
   python extract_brand_profile.py <input.pptx|image|pdf> [--out-json brand_profile.json] [--out-md brand_profile.md]
@@ -446,7 +446,7 @@ def render_markdown(profile):
         f"- **采样页数 / 母版版式数**：{profile['slide_count']} 页 / {profile['layout_count']} 个版式",
         f"- **主底对比度（dk1 / lt1）**：`{a['dk1_on_lt1_contrast']}:1`（WCAG AA ≥ 4.5:1：{'通过' if a['wcag_aa_body_pass'] else '未达标，需调深文字或提亮底色'}）",
         "",
-        "## 一、提炼的 12 槽位主题色（可直接传入 `apply_theme.js` / `generate_theme_skins.py`）",
+        "## 一、提炼的 12 槽位主题色（可直接传入 `polish_ooxml.py --theme` / `generate_theme_skins.py`）",
         "",
         "| 槽位 | 色值 | 建议用途 |",
         "| --- | --- | --- |",

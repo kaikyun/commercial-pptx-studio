@@ -1,19 +1,31 @@
 #!/usr/bin/env python3
 """
-Generic OOXML Post-Processor for commercial-pptx-studio.
+Generic OOXML Theme Injector & Post-Processor for commercial-pptx-studio.
 Ensures 100% compliance with V02, V03, V04, V09, V10, V22, V23, V24 for ANY style palette & font pair:
-- Reads palette from ppt/theme/theme1.xml (plus optional override JSON) and converts ALL srgbClr
-  outside theme1.xml into schemeClr (0 hardcoded RGB across slides, layouts, masters, charts, tables!)
-- Writes majorFont/minorFont into theme1.xml (latin + ea + Hans + Hant; empty cs)
-- Strips pitchFamily/charset from latin/ea/cs/buFont and sets lang="zh-CN" for crisp CJK rendering
-- Propagates canonical semantic PH_* placeholder names onto layout & slide shapes
-- Converts DECO_节点_* rects to true ellipses and removes stray 1pt borders on filled DECO_ shapes
-- Polishes native charts with strict OOXML XSD tag ordering and strips empty ZIP directory entries
+- Optional --theme <theme.json> injects 12-slot <a:clrScheme> & theme name in memory before polishing
+  (eliminating the separate apply_theme.js Node/JSZip pass).
+- Preserves all 5 fail-fast invariants before writing any output (theme.name, 12 6-hex slots,
+  theme1.xml + clrScheme presence, raw XML 6-hex <a:srgbClr>, and legal <a:prstDash>), plus
+  <c:crossesAt val="autoZero"/> repair and empty ZIP directory removal.
+- Reads palette from the updated in-memory theme1.xml and converts ALL srgbClr outside theme1.xml
+  into schemeClr (0 hardcoded RGB across slides, layouts, masters, notes, charts, tables).
+- Writes majorFont/minorFont into theme1.xml (latin + ea + Hans + Hant; empty cs) and strips
+  pitchFamily/charset from latin/ea/cs/buFont with lang="zh-CN".
+- Propagates canonical semantic PH_* placeholder names, fixes DECO shapes, polishes native charts
+  with strict OOXML XSD child ordering, and writes atomically via temp file + os.replace with
+  try/finally cleanup.
+
+Third-Party Attribution & Modification Notice:
+  Theme injection, fail-fast srgbClr/prstDash validation, crossesAt repair, and empty ZIP directory
+  stripping were ported and adapted from `anthropics/skills` (`skills/pptx` `apply_theme.js`,
+  commit `6e83444f`, Apache License 2.0; full verbatim license preserved in
+  `scripts/ooxml_engine/LICENSE.txt`).
 
 Usage:
   python polish_ooxml.py <pptx_path> [chart_specs.json] \
+    [--theme theme.json] [--out out.pptx] [--theme-only] \
     [--major-font "Source Han Serif CN"] [--minor-font "Source Han Sans CN"] \
-    [--ph-map-json custom_ph_map.json]
+    [--ph-map-json custom_ph_map.json] [--transition none|fade|morph|push] [--animate none|fade_in]
 """
 
 import argparse
@@ -21,8 +33,23 @@ import json
 import os
 import re
 import sys
+import tempfile
 import zipfile
 from lxml import etree
+
+THEME_SLOTS = (
+    "dk1", "lt1", "dk2", "lt2",
+    "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
+    "hlink", "folHlink",
+)
+VALID_DASHES = {
+    "solid", "dot", "dash", "lgDash", "dashDot", "lgDashDot",
+    "lgDashDotDot", "sysDash", "sysDot", "sysDashDot", "sysDashDotDot",
+}
+_HEX6_RE = re.compile(r"^[0-9A-Fa-f]{6}$")
+_BAD_SRGB_RE = re.compile(r'<a:srgbClr\b[^>]*\bval="((?![0-9A-Fa-f]{6}")[^"]*)"')
+_PRST_DASH_RE = re.compile(r'<a:prstDash\b[^>]*\bval="([^"]*)"')
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
@@ -109,6 +136,25 @@ DEFAULT_LAYOUT_PH_ORDER = {
     ],
     "A07_色块拼贴作品展": ["PH_配图_主", "PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
     "A08_艺术封底": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
+    "AL01_艺术封面": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
+    "AL02_画廊大图叙事": ["PH_配图_主", "PH_眉标", "PH_标题", "PH_正文", "PH_图注"],
+    "AL03_三联摄影拼贴": [
+        "PH_眉标", "PH_标题", "PH_导语",
+        "PH_配图_1", "PH_图题_1", "PH_图注_1",
+        "PH_配图_2", "PH_图题_2", "PH_图注_2",
+        "PH_配图_3", "PH_图题_3", "PH_图注_3",
+    ],
+    "AL04_大留白宣言引文": ["PH_眉标", "PH_标题", "PH_正文"],
+    "AL05_非对称图文画册": ["PH_眉标", "PH_标题", "PH_正文", "PH_配图_主", "PH_图注"],
+    "AL06_艺术目录序言": [
+        "PH_眉标", "PH_标题", "PH_导语",
+        "PH_目录号_1", "PH_目录名_1",
+        "PH_目录号_2", "PH_目录名_2",
+        "PH_目录号_3", "PH_目录名_3",
+        "PH_目录号_4", "PH_目录名_4",
+    ],
+    "AL07_色块拼贴作品展": ["PH_配图_主", "PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
+    "AL08_艺术封底": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
 }
 
 AX_ORDER = [
@@ -131,7 +177,104 @@ DLBL_ORDER = [
 SER_BAR_ORDER = ["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "shape", "extLst"]
 SER_LINE_ORDER = ["idx", "order", "tx", "spPr", "marker", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "smooth", "extLst"]
 SER_PIE_ORDER = ["idx", "order", "tx", "spPr", "explosion", "dPt", "dLbls", "cat", "val", "extLst"]
+BAR_CHART_ORDER = ["barDir", "grouping", "varyColors", "ser", "dLbls", "gapWidth", "overlap", "serLines", "axId", "extLst"]
 LEGEND_ORDER = ["legendPos", "legendEntry", "layout", "overlay", "spPr", "txPr", "extLst"]
+SPPR_ORDER = [
+    "xfrm", "custGeom", "prstGeom",
+    "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill",
+    "ln", "effectLst", "effectDag", "scene3d", "sp3d", "extLst",
+]
+
+
+def extract_theme_slots(theme_bytes):
+    """Extract {slot: HEX6} dictionary from theme1.xml."""
+    slots = {}
+    root = etree.fromstring(theme_bytes)
+    clr = root.find(f".//{A}clrScheme")
+    if clr is not None:
+        for slot in THEME_SLOTS:
+            node = clr.find(f"{A}{slot}")
+            if node is not None:
+                srgb = node.find(f"{A}srgbClr")
+                if srgb is not None and srgb.get("val"):
+                    slots[slot] = srgb.get("val").upper()
+    return slots
+
+
+def _hex_luminance(hx):
+    hx = (hx or "FFFFFF").lstrip("#")
+    r, g, b = (int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    def lin(c):
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def _best_text_slot_on(bg_slot, theme_slots):
+    """Pick 'lt1' or 'dk1' whichever gives higher WCAG contrast against bg_slot."""
+    bg_lum = _hex_luminance(theme_slots.get(bg_slot, "1E3A5F"))
+    l_lt1 = _hex_luminance(theme_slots.get("lt1", "FFFFFF"))
+    l_dk1 = _hex_luminance(theme_slots.get("dk1", "111111"))
+    cr_lt1 = (max(bg_lum, l_lt1) + 0.05) / (min(bg_lum, l_lt1) + 0.05)
+    cr_dk1 = (max(bg_lum, l_dk1) + 0.05) / (min(bg_lum, l_dk1) + 0.05)
+    return "lt1" if cr_lt1 >= cr_dk1 else "dk1"
+
+
+def apply_bento_subtle_effects(sp, is_dark):
+    """Upgrade a master DECO_BENTO_* card container to 100% schemeClr linear micro-gradient + <=8% ambient shadow."""
+    spPr = sp.find(f"{P}spPr")
+    if spPr is None:
+        return
+    # Only target substantial Bento card containers filled with lt2/bg2 (never small pills, bars, or accent lines)
+    sf = spPr.find(f"{A}solidFill")
+    if sf is None:
+        return
+    sc = sf.find(f"{A}schemeClr")
+    if sc is None or sc.get("val") not in ("lt2", "bg2"):
+        return
+    slot_val = sc.get("val")
+    ext = spPr.find(f"{A}xfrm/{A}ext")
+    if ext is not None:
+        cx = int(ext.get("cx", "0"))
+        cy = int(ext.get("cy", "0"))
+        if cx < 1800000 or cy < 900000:
+            return
+
+    spPr.remove(sf)
+    for old_gf in list(spPr.findall(f"{A}gradFill")):
+        spPr.remove(old_gf)
+
+    gf = etree.Element(f"{A}gradFill", rotWithShape="1")
+    gsLst = etree.SubElement(gf, f"{A}gsLst")
+    gs0 = etree.SubElement(gsLst, f"{A}gs", pos="0")
+    sc0 = etree.SubElement(gs0, f"{A}schemeClr", val=slot_val)
+    if is_dark:
+        etree.SubElement(sc0, f"{A}lumMod", val="107000")
+        etree.SubElement(sc0, f"{A}lumOff", val="1200")
+    else:
+        etree.SubElement(sc0, f"{A}lumMod", val="101500")
+
+    gs1 = etree.SubElement(gsLst, f"{A}gs", pos="100000")
+    sc1 = etree.SubElement(gs1, f"{A}schemeClr", val=slot_val)
+    etree.SubElement(sc1, f"{A}lumMod", val=("95000" if is_dark else "98000"))
+    # Vertical 90-degree top-to-bottom sheen avoids diagonal 8-bit PDF banding on wide cards
+    etree.SubElement(gf, f"{A}lin", ang="5400000", scaled="1")
+    insert_ordered(spPr, gf, SPPR_ORDER)
+
+    for old_ef in list(spPr.findall(f"{A}effectLst")):
+        spPr.remove(old_ef)
+    ef = etree.Element(f"{A}effectLst")
+    sh = etree.SubElement(
+        ef,
+        f"{A}outerShdw",
+        blurRad="177800",
+        dist="50800",
+        dir="5400000",
+        algn="ctr",
+        rotWithShape="0",
+    )
+    sh_sc = etree.SubElement(sh, f"{A}schemeClr", val=("bg1" if is_dark else "tx1"))
+    etree.SubElement(sh_sc, f"{A}alpha", val=("8000" if is_dark else "6000"))
+    insert_ordered(spPr, ef, SPPR_ORDER)
 
 
 def build_hex_to_scheme(theme_bytes):
@@ -265,7 +408,8 @@ def set_sppr_nofill_noline(parent, order_tags=None):
     etree.SubElement(ln, f"{A}noFill")
 
 
-def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_font):
+def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_font, theme_slots=None):
+    theme_slots = theme_slots or {}
     root = etree.fromstring(xml_bytes)
 
     rc = root.find(f"{C}roundedCorners")
@@ -290,8 +434,25 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
     plotArea = chart.find(f"{C}plotArea")
     set_sppr_nofill_noline(plotArea)
 
-    is_hbar = chart_spec.get("kind") == "hbar"
-    for catAx in plotArea.findall(f"{C}catAx"):
+    kind = chart_spec.get("kind")
+    if not kind:
+        has_bar = plotArea.find(f"{C}barChart") is not None
+        has_line = plotArea.find(f"{C}lineChart") is not None
+        if has_bar and has_line:
+            kind = "combo"
+        elif has_bar:
+            bc = plotArea.find(f"{C}barChart")
+            grp = bc.find(f"{C}grouping")
+            if grp is not None and grp.get("val") == "percentStacked":
+                kind = "stacked_100"
+            else:
+                bdir = bc.find(f"{C}barDir")
+                kind = "hbar" if (bdir is not None and bdir.get("val") == "bar") else "bar"
+
+    is_hbar = kind in ("hbar", "stacked_100")
+    for c_idx, catAx in enumerate(plotArea.findall(f"{C}catAx")):
+        del_el = catAx.find(f"{C}delete")
+        is_deleted = del_el is not None and del_el.get("val") == "1"
         for tag in ("majorTickMark", "minorTickMark"):
             el = catAx.find(f"{C}{tag}")
             if el is not None:
@@ -304,15 +465,28 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
             insert_ordered(catAx, spPr, AX_ORDER)
         else:
             spPr.clear()
-        ln = etree.SubElement(spPr, f"{A}ln", w="9525")  # 0.75pt
-        sf = etree.SubElement(ln, f"{A}solidFill")
-        etree.SubElement(sf, f"{A}schemeClr", val="dk1")
+        if is_deleted:
+            ln = etree.SubElement(spPr, f"{A}ln")
+            etree.SubElement(ln, f"{A}noFill")
+            if c_idx > 0:
+                cr = catAx.find(f"{C}crosses")
+                if cr is None:
+                    insert_ordered(catAx, etree.Element(f"{C}crosses", val="max"), AX_ORDER)
+                else:
+                    cr.set("val", "max")
+        else:
+            ln = etree.SubElement(spPr, f"{A}ln", w="9525")  # 0.75pt
+            sf = etree.SubElement(ln, f"{A}solidFill")
+            etree.SubElement(sf, f"{A}schemeClr", val="dk1")
         old_tx = catAx.find(f"{C}txPr")
         if old_tx is not None:
             catAx.remove(old_tx)
         insert_ordered(catAx, make_txpr(1200, False, "accent3"), AX_ORDER)
 
-    for valAx in plotArea.findall(f"{C}valAx"):
+    for v_idx, valAx in enumerate(plotArea.findall(f"{C}valAx")):
+        ax_pos_el = valAx.find(f"{C}axPos")
+        ax_pos = ax_pos_el.get("val") if ax_pos_el is not None else "l"
+        is_secondary = v_idx > 0 or ax_pos == "r"
         for tag in ("majorTickMark", "minorTickMark"):
             el = valAx.find(f"{C}{tag}")
             if el is not None:
@@ -328,7 +502,7 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
 
         for g in valAx.findall(f"{C}majorGridlines"):
             valAx.remove(g)
-        if not is_hbar:
+        if not is_hbar and not is_secondary:
             mg = etree.Element(f"{C}majorGridlines")
             gsp = etree.SubElement(mg, f"{C}spPr")
             gln = etree.SubElement(gsp, f"{A}ln", w="6350")  # 0.5pt
@@ -339,7 +513,8 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
         old_tx = valAx.find(f"{C}txPr")
         if old_tx is not None:
             valAx.remove(old_tx)
-        insert_ordered(valAx, make_txpr(1200, False, "accent3"), AX_ORDER)
+        val_txt_slot = chart_spec.get("secondary_axis_color", "accent2") if is_secondary else "accent3"
+        insert_ordered(valAx, make_txpr(1200, False, val_txt_slot), AX_ORDER)
 
     legend = chart.find(f"{C}legend")
     if legend is not None:
@@ -349,14 +524,12 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
             legend.remove(old_tx)
         insert_ordered(legend, make_txpr(1200, False, "accent3"), LEGEND_ORDER)
 
-    kind = chart_spec.get("kind")
     if kind in ("bar", "hbar"):
         barChart = plotArea.find(f"{C}barChart")
         if barChart is not None:
             gw = barChart.find(f"{C}gapWidth")
             if gw is None:
-                insert_ordered(barChart, etree.Element(f"{C}gapWidth", val="80"),
-                               ["barDir", "grouping", "varyColors", "ser", "dLbls", "gapWidth", "overlap", "serLines", "axId", "extLst"])
+                insert_ordered(barChart, etree.Element(f"{C}gapWidth", val="80"), BAR_CHART_ORDER)
             else:
                 gw.set("val", "80")
 
@@ -405,6 +578,127 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                                 etree.SubElement(dl, f"{C}idx", val=str(pt_i))
                                 etree.SubElement(dl, f"{C}delete", val="1")
                                 insert_ordered(dLbls, dl, DLBLS_ORDER)
+
+    elif kind == "stacked_100":
+        barChart = plotArea.find(f"{C}barChart")
+        if barChart is not None:
+            gw = barChart.find(f"{C}gapWidth")
+            if gw is None:
+                insert_ordered(barChart, etree.Element(f"{C}gapWidth", val="55"), BAR_CHART_ORDER)
+            else:
+                gw.set("val", "55")
+            ov = barChart.find(f"{C}overlap")
+            if ov is None:
+                insert_ordered(barChart, etree.Element(f"{C}overlap", val="100"), BAR_CHART_ORDER)
+            else:
+                ov.set("val", "100")
+
+            series_colors = chart_spec.get("series_colors", ["accent1", "accent2", "accent3", "accent4"])
+            for s_idx, ser in enumerate(barChart.findall(f"{C}ser")):
+                col_slot = series_colors[min(s_idx, len(series_colors) - 1)]
+                spPr = ser.find(f"{C}spPr")
+                if spPr is None:
+                    spPr = etree.Element(f"{C}spPr")
+                    insert_ordered(ser, spPr, SER_BAR_ORDER)
+                else:
+                    spPr.clear()
+                sf = etree.SubElement(spPr, f"{A}solidFill")
+                etree.SubElement(sf, f"{A}schemeClr", val=col_slot)
+                ln = etree.SubElement(spPr, f"{A}ln", w="6350")
+                lsf = etree.SubElement(ln, f"{A}solidFill")
+                etree.SubElement(lsf, f"{A}schemeClr", val="lt1")
+
+                dLbls = ser.find(f"{C}dLbls")
+                if dLbls is not None:
+                    old_tx = dLbls.find(f"{C}txPr")
+                    if old_tx is not None:
+                        dLbls.remove(old_tx)
+                    lbl_slot = _best_text_slot_on(col_slot, theme_slots) if theme_slots else ("dk1" if col_slot == "accent4" else "lt1")
+                    insert_ordered(dLbls, make_txpr(1200, True, lbl_slot), DLBLS_ORDER)
+
+    elif kind == "combo":
+        barChart = plotArea.find(f"{C}barChart")
+        if barChart is not None:
+            gw = barChart.find(f"{C}gapWidth")
+            if gw is None:
+                insert_ordered(barChart, etree.Element(f"{C}gapWidth", val="75"), BAR_CHART_ORDER)
+            else:
+                gw.set("val", "75")
+            bar_colors = chart_spec.get("bar_colors", ["accent1", "accent3"])
+            highlight_pts = chart_spec.get("highlight_pts", {})
+            for s_idx, ser in enumerate(barChart.findall(f"{C}ser")):
+                spPr = ser.find(f"{C}spPr")
+                if spPr is None:
+                    spPr = etree.Element(f"{C}spPr")
+                    insert_ordered(ser, spPr, SER_BAR_ORDER)
+                else:
+                    spPr.clear()
+                sf = etree.SubElement(spPr, f"{A}solidFill")
+                etree.SubElement(sf, f"{A}schemeClr", val=bar_colors[min(s_idx, len(bar_colors) - 1)])
+                ln = etree.SubElement(spPr, f"{A}ln")
+                etree.SubElement(ln, f"{A}noFill")
+                s_key = str(s_idx)
+                if s_key in highlight_pts:
+                    for dp in list(ser.findall(f"{C}dPt")):
+                        ser.remove(dp)
+                    for pt_i_str, pt_color in sorted(highlight_pts[s_key].items(), key=lambda x: int(x[0])):
+                        dPt = etree.Element(f"{C}dPt")
+                        etree.SubElement(dPt, f"{C}idx", val=str(pt_i_str))
+                        dsp = etree.SubElement(dPt, f"{C}spPr")
+                        dsf = etree.SubElement(dsp, f"{A}solidFill")
+                        etree.SubElement(dsf, f"{A}schemeClr", val=pt_color)
+                        dln = etree.SubElement(dsp, f"{A}ln")
+                        etree.SubElement(dln, f"{A}noFill")
+                        insert_ordered(ser, dPt, SER_BAR_ORDER)
+                dLbls = ser.find(f"{C}dLbls")
+                if dLbls is not None:
+                    old_tx = dLbls.find(f"{C}txPr")
+                    if old_tx is not None:
+                        dLbls.remove(old_tx)
+                    insert_ordered(dLbls, make_txpr(1200, True, "dk1"), DLBLS_ORDER)
+
+        lineChart = plotArea.find(f"{C}lineChart")
+        if lineChart is not None:
+            line_colors = chart_spec.get("line_colors", ["accent2", "accent5"])
+            for s_idx, ser in enumerate(lineChart.findall(f"{C}ser")):
+                lcol = line_colors[min(s_idx, len(line_colors) - 1)]
+                spPr = ser.find(f"{C}spPr")
+                if spPr is None:
+                    spPr = etree.Element(f"{C}spPr")
+                    insert_ordered(ser, spPr, SER_LINE_ORDER)
+                else:
+                    spPr.clear()
+                ln = etree.SubElement(spPr, f"{A}ln", w="28575")  # 2.25pt
+                sf = etree.SubElement(ln, f"{A}solidFill")
+                etree.SubElement(sf, f"{A}schemeClr", val=lcol)
+
+                m = ser.find(f"{C}marker")
+                if m is None:
+                    m = etree.Element(f"{C}marker")
+                    insert_ordered(ser, m, SER_LINE_ORDER)
+                else:
+                    m.clear()
+                etree.SubElement(m, f"{C}symbol", val="circle")
+                etree.SubElement(m, f"{C}size", val="7")
+                msp = etree.SubElement(m, f"{C}spPr")
+                msf = etree.SubElement(msp, f"{A}solidFill")
+                etree.SubElement(msf, f"{A}schemeClr", val=lcol)
+                mln = etree.SubElement(msp, f"{A}ln", w="6350")
+                mlsf = etree.SubElement(mln, f"{A}solidFill")
+                etree.SubElement(mlsf, f"{A}schemeClr", val="lt1")
+
+                dLbls = ser.find(f"{C}dLbls")
+                if dLbls is not None:
+                    old_tx = dLbls.find(f"{C}txPr")
+                    if old_tx is not None:
+                        dLbls.remove(old_tx)
+                    insert_ordered(dLbls, make_txpr(1200, True, lcol), DLBLS_ORDER)
+
+                sm = ser.find(f"{C}smooth")
+                if sm is None:
+                    insert_ordered(ser, etree.Element(f"{C}smooth", val="0"), SER_LINE_ORDER)
+                else:
+                    sm.set("val", "0")
 
     elif kind == "line":
         lineChart = plotArea.find(f"{C}lineChart")
@@ -512,7 +806,7 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                         idx_el = dl.find(f"{C}idx")
                         p_i = int(idx_el.get("val")) if idx_el is not None else 0
                         col_slot = sector_colors[min(p_i, len(sector_colors) - 1)]
-                        txt_col = "dk1" if col_slot == "accent4" else "lt1"
+                        txt_col = _best_text_slot_on(col_slot, theme_slots) if theme_slots else ("dk1" if col_slot == "accent4" else "lt1")
                         otx = dl.find(f"{C}txPr")
                         if otx is not None:
                             dl.remove(otx)
@@ -684,6 +978,88 @@ def apply_restrained_animation(root, mode="none", trigger="auto", dur_ms=450, st
     _insert_slide_child(root, timing, {"extLst"})
 
 
+def _escape_xml_attr(value):
+    clean = _CTRL_CHAR_RE.sub("", str(value))
+    return (
+        clean.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def validate_theme_obj(theme_obj):
+    """Fail-fast validation of --theme JSON matching apply_theme.js semantics."""
+    if not isinstance(theme_obj, dict) or not theme_obj.get("name"):
+        raise ValueError("theme.name is required. Nothing was changed.")
+    colors = theme_obj.get("colors") if isinstance(theme_obj.get("colors"), dict) else theme_obj
+    if not isinstance(colors, dict):
+        raise ValueError("theme.colors must be an object mapping the 12 theme slots. Nothing was changed.")
+    normalized_colors = {}
+    for slot in THEME_SLOTS:
+        raw_val = colors.get(slot)
+        if not isinstance(raw_val, str) or not _HEX6_RE.match(raw_val):
+            raise ValueError(
+                f"theme.colors.{slot} is {raw_val!r}; it must be six hex digits with no '#' "
+                f"(slots: {' '.join(THEME_SLOTS)}). Nothing was changed."
+            )
+        normalized_colors[slot] = raw_val.upper()
+    return _escape_xml_attr(theme_obj["name"]), normalized_colors
+
+
+def inject_theme_xml(theme_xml_bytes, theme_obj):
+    """Apply validated 12-slot clrScheme and theme name onto theme1.xml in memory."""
+    escaped_name, norm_colors = validate_theme_obj(theme_obj)
+    xml_str = theme_xml_bytes.decode("utf-8")
+    scheme = (
+        f'<a:clrScheme name="{escaped_name}">'
+        + "".join(f'<a:{k}><a:srgbClr val="{norm_colors[k]}"/></a:{k}>' for k in THEME_SLOTS)
+        + "</a:clrScheme>"
+    )
+    out = re.sub(r"<a:clrScheme\b[\s\S]*?</a:clrScheme>", lambda _: scheme, xml_str, count=1)
+    out = re.sub(
+        r'(<a:(?:theme|fontScheme)\b[^>]*?\bname=")[^"]*"',
+        lambda m: f'{m.group(1)}{escaped_name}"',
+        out,
+    )
+    if scheme not in out:
+        raise ValueError(
+            "ppt/theme/theme1.xml has no <a:clrScheme> to replace; "
+            "this script expects a valid theme part. Nothing was changed."
+        )
+    return out.encode("utf-8")
+
+
+def scan_package_fail_fast(zscan):
+    """Full-package read-only fail-fast check BEFORE any srgbClr rewrite or temp file creation."""
+    names = zscan.namelist()
+    theme_part = "ppt/theme/theme1.xml"
+    if theme_part not in names:
+        raise ValueError(f"Package has no {theme_part}. Nothing was changed.")
+    raw_theme_bytes = zscan.read(theme_part)
+    if b"<a:clrScheme" not in raw_theme_bytes:
+        raise ValueError(f"{theme_part} has no <a:clrScheme>. Nothing was changed.")
+
+    for nm in names:
+        if not nm.endswith(".xml"):
+            continue
+        xml_text = zscan.read(nm).decode("utf-8", errors="replace")
+        bad_srgb = _BAD_SRGB_RE.search(xml_text)
+        if bad_srgb:
+            raise ValueError(
+                f"{nm!r} has an <a:srgbClr> whose val is {bad_srgb.group(1)!r}, not six hex digits. "
+                "Usually a scheme slot was passed to a hex-only option. Nothing was changed."
+            )
+        for m in _PRST_DASH_RE.finditer(xml_text):
+            val = m.group(1).strip()
+            if val not in VALID_DASHES:
+                raise ValueError(
+                    f"{nm!r} has an <a:prstDash> whose val is {m.group(1)!r}, which is not a valid dash style "
+                    f"(allowed: {' '.join(sorted(VALID_DASHES))}). Nothing was changed."
+                )
+    return raw_theme_bytes
+
+
 def polish_pptx(
     pptx_path,
     chart_specs,
@@ -696,207 +1072,279 @@ def polish_pptx(
     transition_skip_cover=False,
     animate="none",
     animate_trigger="auto",
+    theme_obj=None,
+    out_path=None,
+    theme_only=False,
+    bento_effects=False,
 ):
-    tmp_path = pptx_path + ".tmp"
+    # Step 1: Validate --theme JSON inputs before opening or writing any file
+    if theme_obj is not None:
+        validate_theme_obj(theme_obj)
+
     layout_ph_names = {}
     slide_to_layout = {}
 
     with zipfile.ZipFile(pptx_path, "r") as zscan:
-        hex_to_scheme = build_hex_to_scheme(zscan.read("ppt/theme/theme1.xml"))
-        for nm in zscan.namelist():
-            if re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", nm):
-                lr = etree.fromstring(zscan.read(nm))
-                csld = lr.find(f"{P}cSld")
-                lname = csld.get("name", "") if csld is not None else ""
-                canonical = layout_ph_order.get(lname, [])
-                ph_map = {}
-                seq = 0
-                for sp in lr.findall(f".//{P}sp"):
-                    ph = sp.find(f".//{P}ph")
-                    if ph is not None and ph.get("idx"):
-                        if ph.get("type") == "sldNum":
-                            ph_map[ph.get("idx")] = "PH_页码"
-                        else:
-                            if seq < len(canonical):
-                                ph_map[ph.get("idx")] = canonical[seq]
-                            seq += 1
-                layout_ph_names[nm] = ph_map
-            elif re.match(r"^ppt/slides/_rels/slide\d+\.xml\.rels$", nm):
-                rr = etree.fromstring(zscan.read(nm))
-                sname = nm.replace("ppt/slides/_rels/", "ppt/slides/").replace(".rels", "")
-                for rel in rr:
-                    if "slideLayout" in (rel.get("Type") or ""):
-                        slide_to_layout[sname] = rel.get("Target", "").replace("../", "ppt/")
+        # Step 2: Full-package read-only fail-fast scan (theme1.xml, srgbClr, prstDash) BEFORE any rewrite
+        raw_theme_bytes = scan_package_fail_fast(zscan)
 
-    with zipfile.ZipFile(pptx_path, "r") as zin, zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
-        for item in zin.infolist():
-            if item.is_dir():
-                continue
-            name = item.filename
-            data = zin.read(name)
+        # Step 3: Inject updated <a:clrScheme> into theme1.xml in memory
+        updated_theme_bytes = (
+            inject_theme_xml(raw_theme_bytes, theme_obj) if theme_obj is not None else raw_theme_bytes
+        )
 
-            if name == "ppt/theme/theme1.xml":
-                root = etree.fromstring(data)
-                for tag, fname in [("majorFont", major_font), ("minorFont", minor_font)]:
-                    fnode = root.find(f".//{A}fontScheme/{A}{tag}")
-                    if fnode is not None:
-                        for sub, val in [("latin", fname), ("ea", fname), ("cs", "")]:
-                            el = fnode.find(f"{A}{sub}")
-                            if el is not None:
-                                el.set("typeface", val)
-                        for fscript in fnode.findall(f"{A}font"):
-                            if fscript.get("script") in ("Hans", "Hant"):
-                                fscript.set("typeface", fname)
-                data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+        # Step 4: Build hex -> schemeClr lookup from the UPDATED in-memory theme1.xml (never stale Office palette)
+        hex_to_scheme = build_hex_to_scheme(updated_theme_bytes)
+        theme_slots = extract_theme_slots(updated_theme_bytes)
+        is_dark_theme = _hex_luminance(theme_slots.get("lt1", "FFFFFF")) < _hex_luminance(theme_slots.get("dk1", "111111"))
 
-            elif name == "docProps/app.xml":
-                txt = data.decode("utf-8", errors="replace")
-                txt = txt.replace("<vt:lpstr>Arial</vt:lpstr>", f"<vt:lpstr>{minor_font}</vt:lpstr>")
-                data = txt.encode("utf-8")
-
-            elif re.match(r"^ppt/(slides/slide|slideLayouts/slideLayout|slideMasters/slideMaster)\d+\.xml$", name):
-                root = etree.fromstring(data)
-                replace_srgb_with_scheme(root, hex_to_scheme, is_chart=False)
-                normalize_fonts_in_tree(root, major_font, minor_font)
-
-                ph_map = layout_ph_names.get(name) or layout_ph_names.get(slide_to_layout.get(name, ""), {})
-                for sp in root.findall(f".//{P}sp"):
-                    cnv = sp.find(f".//{P}cNvPr")
-                    sp_name = cnv.get("name", "") if cnv is not None else ""
-                    ph = sp.find(f".//{P}ph")
-                    if ph is not None and ph.get("idx") in ph_map and cnv is not None:
-                        sp_name = ph_map[ph.get("idx")]
-                        cnv.set("name", sp_name)
-
-                    if sp_name.startswith("DECO_节点_"):
-                        prst = sp.find(f".//{A}prstGeom")
-                        if prst is not None:
-                            prst.set("prst", "ellipse")
-
-                    if sp_name.startswith("DECO_") and any(
-                        k in sp_name
-                        for k in ("短块", "底色", "节点", "朱砂标", "短标", "框底", "色块", "点睛条", "硬阴影", "构成主块", "构成点睛块")
-                    ):
-                        spPr = sp.find(f"{P}spPr")
-                        if spPr is not None:
-                            ln = spPr.find(f"{A}ln")
-                            if ln is None:
-                                ln = etree.SubElement(spPr, f"{A}ln")
+        if not theme_only:
+            for nm in zscan.namelist():
+                if re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", nm):
+                    lr = etree.fromstring(zscan.read(nm))
+                    csld = lr.find(f"{P}cSld")
+                    lname = csld.get("name", "") if csld is not None else ""
+                    canonical = layout_ph_order.get(lname, [])
+                    non_num_phs = [
+                        sp for sp in lr.findall(f".//{P}sp")
+                        if (ph := sp.find(f".//{P}ph")) is not None
+                        and ph.get("idx")
+                        and ph.get("type") != "sldNum"
+                    ]
+                    # If the master omits unbound PH_图表/PH_表格 placeholders (V12 best practice),
+                    # align canonical names without shifting subsequent placeholder indices.
+                    if canonical and len(non_num_phs) < len(canonical):
+                        filtered = [n for n in canonical if not n.startswith(("PH_图表", "PH_表格"))]
+                        if len(filtered) == len(non_num_phs):
+                            canonical = filtered
+                    ph_map = {}
+                    seq = 0
+                    for sp in lr.findall(f".//{P}sp"):
+                        ph = sp.find(f".//{P}ph")
+                        if ph is not None and ph.get("idx"):
+                            if ph.get("type") == "sldNum":
+                                ph_map[ph.get("idx")] = "PH_页码"
                             else:
-                                ln.attrib.clear()
-                                ln.clear()
+                                if seq < len(canonical):
+                                    ph_map[ph.get("idx")] = canonical[seq]
+                                seq += 1
+                    layout_ph_names[nm] = ph_map
+                elif re.match(r"^ppt/slides/_rels/slide\d+\.xml\.rels$", nm):
+                    rr = etree.fromstring(zscan.read(nm))
+                    sname = nm.replace("ppt/slides/_rels/", "ppt/slides/").replace(".rels", "")
+                    for rel in rr:
+                        if "slideLayout" in (rel.get("Type") or ""):
+                            slide_to_layout[sname] = rel.get("Target", "").replace("../", "ppt/")
+
+    target_path = out_path or pptx_path
+    target_dir = os.path.dirname(os.path.abspath(target_path)) or "."
+    os.makedirs(target_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        prefix=os.path.basename(target_path) + ".", suffix=".tmp", dir=target_dir
+    )
+    os.close(fd)
+
+    # Step 5 & 6: Single-pass rewrite to temp file + atomic os.replace with try/finally cleanup
+    try:
+        with zipfile.ZipFile(pptx_path, "r") as zin, zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                if item.is_dir():
+                    continue
+                name = item.filename
+                data = updated_theme_bytes if name == "ppt/theme/theme1.xml" else zin.read(name)
+
+                if name.endswith(".xml") and b'<c:crossesAt val="autoZero"/>' in data:
+                    data = data.replace(b'<c:crossesAt val="autoZero"/>', b'<c:crosses val="autoZero"/>')
+
+                if theme_only:
+                    zout.writestr(name, data)
+                    continue
+
+                if name == "ppt/theme/theme1.xml":
+                    root = etree.fromstring(data)
+                    for tag, fname in [("majorFont", major_font), ("minorFont", minor_font)]:
+                        fnode = root.find(f".//{A}fontScheme/{A}{tag}")
+                        if fnode is not None:
+                            for sub, val in [("latin", fname), ("ea", fname), ("cs", "")]:
+                                el = fnode.find(f"{A}{sub}")
+                                if el is not None:
+                                    el.set("typeface", val)
+                            for fscript in fnode.findall(f"{A}font"):
+                                if fscript.get("script") in ("Hans", "Hant"):
+                                    fscript.set("typeface", fname)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+                elif name == "docProps/app.xml":
+                    txt = data.decode("utf-8", errors="replace")
+                    txt = txt.replace("<vt:lpstr>Arial</vt:lpstr>", f"<vt:lpstr>{minor_font}</vt:lpstr>")
+                    data = txt.encode("utf-8")
+
+                elif re.match(r"^ppt/(slides/slide|slideLayouts/slideLayout|slideMasters/slideMaster)\d+\.xml$", name):
+                    root = etree.fromstring(data)
+                    replace_srgb_with_scheme(root, hex_to_scheme, is_chart=False)
+                    normalize_fonts_in_tree(root, major_font, minor_font)
+
+                    ph_map = layout_ph_names.get(name) or layout_ph_names.get(slide_to_layout.get(name, ""), {})
+                    for sp in root.findall(f".//{P}sp"):
+                        cnv = sp.find(f".//{P}cNvPr")
+                        sp_name = cnv.get("name", "") if cnv is not None else ""
+                        ph = sp.find(f".//{P}ph")
+                        if ph is not None and ph.get("idx") in ph_map and cnv is not None:
+                            sp_name = ph_map[ph.get("idx")]
+                            cnv.set("name", sp_name)
+
+                        if sp_name.startswith("DECO_节点_"):
+                            prst = sp.find(f".//{A}prstGeom")
+                            if prst is not None:
+                                prst.set("prst", "ellipse")
+
+                        if sp_name.startswith("DECO_BENTO_"):
+                            prst = sp.find(f".//{A}prstGeom")
+                            if prst is not None:
+                                prst.set("prst", "roundRect")
+                            if bento_effects and re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", name):
+                                apply_bento_subtle_effects(sp, is_dark_theme)
+
+                        if sp_name.startswith("DECO_") and any(
+                            k in sp_name
+                            for k in ("短块", "底色", "节点", "朱砂标", "短标", "框底", "色块", "点睛条", "硬阴影", "构成主块", "构成点睛块")
+                        ):
+                            spPr = sp.find(f"{P}spPr")
+                            if spPr is not None:
+                                ln = spPr.find(f"{A}ln")
+                                if ln is None:
+                                    ln = etree.SubElement(spPr, f"{A}ln")
+                                else:
+                                    ln.attrib.clear()
+                                    ln.clear()
+                                etree.SubElement(ln, f"{A}noFill")
+
+                        if sp_name in ("PH_KPI标签_Q1", "PH_正文_Q1"):
+                            bpr = sp.find(f".//{A}bodyPr")
+                            if bpr is not None:
+                                bpr.set("lIns", "109728")
+
+                        if sp_name == "FIX_环形中心数字":
+                            bpr = sp.find(f".//{A}bodyPr")
+                            if bpr is not None:
+                                bpr.set("rIns", "347472")
+
+                    for ln in root.findall(f".//{A}ln"):
+                        if ln.get("w") == "0":
+                            del ln.attrib["w"]
+                            ln.clear()
                             etree.SubElement(ln, f"{A}noFill")
 
-                    if sp_name in ("PH_KPI标签_Q1", "PH_正文_Q1"):
-                        bpr = sp.find(f".//{A}bodyPr")
-                        if bpr is not None:
-                            bpr.set("lIns", "109728")
+                    for tcPr in root.findall(f".//{A}tcPr"):
+                        tcPr.set("marL", "73152")
+                        tcPr.set("marR", "73152")
+                        tcPr.set("marT", "54864")
+                        tcPr.set("marB", "54864")
 
-                    if sp_name == "FIX_环形中心数字":
-                        bpr = sp.find(f".//{A}bodyPr")
-                        if bpr is not None:
-                            bpr.set("rIns", "347472")
+                    for bodyPr in root.findall(f".//{A}bodyPr"):
+                        for na in list(bodyPr.findall(f"{A}normAutofit")):
+                            bodyPr.remove(na)
+                        for sp_af in list(bodyPr.findall(f"{A}spAutoFit")):
+                            bodyPr.remove(sp_af)
 
-                for ln in root.findall(f".//{A}ln"):
-                    if ln.get("w") == "0":
-                        del ln.attrib["w"]
-                        ln.clear()
-                        etree.SubElement(ln, f"{A}noFill")
+                    # Strip unpopulated blocking chart/table placeholder <p:sp> overlays on slides
+                    # that already contain a native <p:graphicFrame>, preventing click interception in PowerPoint/WPS.
+                    # Note: PptxGenJS drops type="tbl" when serializing <p:ph>, emitting a typeless <p:ph idx="..."/>,
+                    # so we match type in ("chart", "tbl", None), PH_图表/PH_表格 names, OR geometric overlap with any graphicFrame.
+                    if re.match(r"^ppt/slides/slide\d+\.xml$", name):
+                        spTree = root.find(f".//{P}spTree")
+                        gframes = spTree.findall(f"{P}graphicFrame") if spTree is not None else []
+                        if gframes:
+                            def _bbox_emu(el):
+                                xf = el.find(f"{P}xfrm")
+                                if xf is None:
+                                    xf = el.find(f".//{A}xfrm")
+                                if xf is None:
+                                    return None
+                                off, ext = xf.find(f"{A}off"), xf.find(f"{A}ext")
+                                if off is None or ext is None:
+                                    return None
+                                x, y = int(off.get("x", 0)), int(off.get("y", 0))
+                                cx, cy = int(ext.get("cx", 0)), int(ext.get("cy", 0))
+                                return (x, y, x + cx, y + cy) if cx > 0 and cy > 0 else None
 
-                for tcPr in root.findall(f".//{A}tcPr"):
-                    tcPr.set("marL", "73152")
-                    tcPr.set("marR", "73152")
-                    tcPr.set("marT", "54864")
-                    tcPr.set("marB", "54864")
-
-                for bodyPr in root.findall(f".//{A}bodyPr"):
-                    for na in list(bodyPr.findall(f"{A}normAutofit")):
-                        bodyPr.remove(na)
-                    for sp_af in list(bodyPr.findall(f"{A}spAutoFit")):
-                        bodyPr.remove(sp_af)
-
-                # Strip unpopulated blocking chart/table placeholder <p:sp> overlays on slides
-                # that already contain a native <p:graphicFrame>, preventing click interception in PowerPoint/WPS.
-                # Note: PptxGenJS drops type="tbl" when serializing <p:ph>, emitting a typeless <p:ph idx="..."/>,
-                # so we match type in ("chart", "tbl", None), PH_图表/PH_表格 names, OR geometric overlap with any graphicFrame.
-                if re.match(r"^ppt/slides/slide\d+\.xml$", name):
-                    spTree = root.find(f".//{P}spTree")
-                    gframes = spTree.findall(f"{P}graphicFrame") if spTree is not None else []
-                    if gframes:
-                        def _bbox_emu(el):
-                            xf = el.find(f"{P}xfrm")
-                            if xf is None:
-                                xf = el.find(f".//{A}xfrm")
-                            if xf is None:
-                                return None
-                            off, ext = xf.find(f"{A}off"), xf.find(f"{A}ext")
-                            if off is None or ext is None:
-                                return None
-                            x, y = int(off.get("x", 0)), int(off.get("y", 0))
-                            cx, cy = int(ext.get("cx", 0)), int(ext.get("cy", 0))
-                            return (x, y, x + cx, y + cy) if cx > 0 and cy > 0 else None
-
-                        gf_bboxes = [b for b in (_bbox_emu(gf) for gf in gframes) if b is not None]
-                        for sp in list(spTree.findall(f"{P}sp")):
-                            ph = sp.find(f".//{P}ph")
-                            if ph is None:
-                                continue
-                            ph_type = ph.get("type")
-                            if ph_type in ("sldNum", "dt", "ftr", "hdr"):
-                                continue
-                            has_text = any((t.text or "").strip() for t in sp.findall(f".//{A}t"))
-                            if has_text:
-                                continue
-                            cnv = sp.find(f".//{P}cNvPr")
-                            sp_name = cnv.get("name", "") if cnv is not None else ""
-                            sp_box = _bbox_emu(sp)
-                            overlaps_gf = bool(
-                                sp_box and any(
-                                    sp_box[0] < gb[2] and gb[0] < sp_box[2] and sp_box[1] < gb[3] and gb[1] < sp_box[3]
-                                    for gb in gf_bboxes
+                            gf_bboxes = [b for b in (_bbox_emu(gf) for gf in gframes) if b is not None]
+                            for sp in list(spTree.findall(f"{P}sp")):
+                                ph = sp.find(f".//{P}ph")
+                                if ph is None:
+                                    continue
+                                ph_type = ph.get("type")
+                                if ph_type in ("sldNum", "dt", "ftr", "hdr"):
+                                    continue
+                                has_text = any((t.text or "").strip() for t in sp.findall(f".//{A}t"))
+                                if has_text:
+                                    continue
+                                cnv = sp.find(f".//{P}cNvPr")
+                                sp_name = cnv.get("name", "") if cnv is not None else ""
+                                sp_box = _bbox_emu(sp)
+                                overlaps_gf = bool(
+                                    sp_box and any(
+                                        sp_box[0] < gb[2] and gb[0] < sp_box[2] and sp_box[1] < gb[3] and gb[1] < sp_box[3]
+                                        for gb in gf_bboxes
+                                    )
                                 )
-                            )
-                            if ph_type in ("chart", "tbl", None) or sp_name.startswith(("PH_图表", "PH_表格")) or overlaps_gf:
-                                spTree.remove(sp)
+                                if ph_type in ("chart", "tbl", None) or sp_name.startswith(("PH_图表", "PH_表格")) or overlaps_gf:
+                                    spTree.remove(sp)
 
-                if re.match(r"^ppt/slides/slide\d+\.xml$", name):
-                    slide_num_m = re.search(r"slide(\d+)\.xml$", name)
-                    s_num = int(slide_num_m.group(1)) if slide_num_m else 1
-                    if transition != "none" and not (transition_skip_cover and s_num == 1):
-                        apply_slide_transition(root, transition, speed=transition_speed, dur_ms=transition_ms)
-                    if animate != "none":
-                        apply_restrained_animation(root, mode=animate, trigger=animate_trigger)
+                    if re.match(r"^ppt/slides/slide\d+\.xml$", name):
+                        slide_num_m = re.search(r"slide(\d+)\.xml$", name)
+                        s_num = int(slide_num_m.group(1)) if slide_num_m else 1
+                        if transition != "none" and not (transition_skip_cover and s_num == 1):
+                            apply_slide_transition(root, transition, speed=transition_speed, dur_ms=transition_ms)
+                        if animate != "none":
+                            apply_restrained_animation(root, mode=animate, trigger=animate_trigger)
 
-                data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
-            elif re.match(r"^ppt/(notesSlides/notesSlide|notesMasters/notesMaster)\d+\.xml$", name):
-                root = etree.fromstring(data)
-                replace_srgb_with_scheme(root, hex_to_scheme, is_chart=False)
-                normalize_fonts_in_tree(root, major_font, minor_font)
-                data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                elif re.match(r"^ppt/(notesSlides/notesSlide|notesMasters/notesMaster)\d+\.xml$", name):
+                    root = etree.fromstring(data)
+                    replace_srgb_with_scheme(root, hex_to_scheme, is_chart=False)
+                    normalize_fonts_in_tree(root, major_font, minor_font)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
-            elif re.match(r"^ppt/charts/chart\d+\.xml$", name):
-                spec = chart_specs.get(name, {})
-                data = polish_chart_xml(data, spec, hex_to_scheme, major_font, minor_font)
+                elif re.match(r"^ppt/charts/chart\d+\.xml$", name):
+                    spec = chart_specs.get(name, {})
+                    data = polish_chart_xml(data, spec, hex_to_scheme, major_font, minor_font, theme_slots=theme_slots)
 
-            zout.writestr(name, data)
+                zout.writestr(name, data)
 
-    os.replace(tmp_path, pptx_path)
+        if os.path.exists(target_path):
+            os.chmod(tmp_path, os.stat(target_path).st_mode & 0o777)
+        os.replace(tmp_path, target_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+
     extras = []
-    if transition != "none":
+    if theme_obj is not None:
+        extras.append(f"theme={theme_obj.get('name')}")
+    if theme_only:
+        extras.append("theme_only")
+    if bento_effects and not theme_only:
+        extras.append("bento_effects")
+    if transition != "none" and not theme_only:
         extras.append(f"transition={transition}")
-    if animate != "none":
+    if animate != "none" and not theme_only:
         extras.append(f"animate={animate}({animate_trigger})")
     suffix = f" [{', '.join(extras)}]" if extras else ""
-    print(f"Polished OOXML successfully: {pptx_path}{suffix}")
+    print(f"Polished OOXML successfully: {target_path}{suffix}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generic OOXML post-processor for commercial PPTX templates.")
-    parser.add_argument("pptx_path", help="Target PPTX file to polish in place")
+    parser = argparse.ArgumentParser(description="Generic OOXML theme injector & post-processor for commercial PPTX templates.")
+    parser.add_argument("pptx_path", help="Target PPTX file to polish (in place unless --out is given)")
     parser.add_argument("chart_specs", nargs="?", help="Optional JSON file mapping ppt/charts/chartN.xml -> spec")
-    parser.add_argument("--major-font", default="Source Han Serif CN")
-    parser.add_argument("--minor-font", default="Source Han Sans CN")
+    parser.add_argument("--theme", dest="theme_json", help="Optional theme JSON ({name, colors:{dk1..folHlink}} or flat) to inject in memory before polishing")
+    parser.add_argument("--out", dest="out_path", help="Optional output PPTX path (defaults to in-place atomic replace)")
+    parser.add_argument("--theme-only", action="store_true", help="Only validate, inject --theme, fix crossesAt, and strip ZIP dir entries (drop-in parity with legacy apply_theme.js)")
+    parser.add_argument("--bento-effects", action="store_true", help="Apply whitelisted 100%% schemeClr linear micro-gradient + <=8%% ambient shadow to keynote_bento master cards ONLY")
+    parser.add_argument("--major-font", default=None, help="Override major font (defaults to theme.headFontFace or 'Source Han Serif CN')")
+    parser.add_argument("--minor-font", default=None, help="Override minor font (defaults to theme.bodyFontFace or 'Source Han Sans CN')")
     parser.add_argument("--ph-map-json", help="Optional JSON overriding layout placeholder order map")
     parser.add_argument("--transition", choices=["none", "fade", "morph", "push"], default="none", help="Optional native slide transition")
     parser.add_argument("--transition-speed", choices=["slow", "med", "fast"], default="med")
@@ -906,21 +1354,32 @@ def main():
     parser.add_argument("--animate-trigger", choices=["auto", "click"], default="auto")
     args = parser.parse_args()
 
-    chart_specs = json.load(open(args.chart_specs, encoding="utf-8")) if args.chart_specs else {}
-    ph_order = json.load(open(args.ph_map_json, encoding="utf-8")) if args.ph_map_json else DEFAULT_LAYOUT_PH_ORDER
-    polish_pptx(
-        args.pptx_path,
-        chart_specs,
-        args.major_font,
-        args.minor_font,
-        ph_order,
-        transition=args.transition,
-        transition_speed=args.transition_speed,
-        transition_ms=args.transition_ms,
-        transition_skip_cover=args.transition_skip_cover,
-        animate=args.animate,
-        animate_trigger=args.animate_trigger,
-    )
+    try:
+        theme_obj = json.load(open(args.theme_json, encoding="utf-8")) if args.theme_json else None
+        chart_specs = json.load(open(args.chart_specs, encoding="utf-8")) if args.chart_specs else {}
+        ph_order = json.load(open(args.ph_map_json, encoding="utf-8")) if args.ph_map_json else DEFAULT_LAYOUT_PH_ORDER
+        major_font = args.major_font or (theme_obj.get("headFontFace") if isinstance(theme_obj, dict) else None) or "Source Han Serif CN"
+        minor_font = args.minor_font or (theme_obj.get("bodyFontFace") if isinstance(theme_obj, dict) else None) or "Source Han Sans CN"
+        polish_pptx(
+            args.pptx_path,
+            chart_specs,
+            major_font,
+            minor_font,
+            ph_order,
+            transition=args.transition,
+            transition_speed=args.transition_speed,
+            transition_ms=args.transition_ms,
+            transition_skip_cover=args.transition_skip_cover,
+            animate=args.animate,
+            animate_trigger=args.animate_trigger,
+            theme_obj=theme_obj,
+            out_path=args.out_path,
+            theme_only=args.theme_only,
+            bento_effects=args.bento_effects,
+        )
+    except (ValueError, FileNotFoundError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
