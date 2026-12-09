@@ -206,7 +206,8 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
     values: s.values,
   }));
 
-  const defaultPalette = (chartSpec.colorSlots || ["accent1", "accent2", "accent4", "accent3"]).map((slot) =>
+  const paletteSlots = chartSpec.colorSlots || ["accent1", "accent2", "accent4", "accent3"];
+  const defaultPalette = paletteSlots.map((slot) =>
     resolveColorHex(theme, slot, "accent1")
   );
   const directLabel = Boolean(chartSpec.directLabel);
@@ -253,6 +254,10 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
       dataLabelPosition: "outEnd",
       ...baseOpts,
     });
+    autoPolishSpec = {
+      kind: "bar",
+      series_colors: paletteSlots.slice(0, Math.max(1, series.length)),
+    };
   } else if (kind === "hbar") {
     slide.addChart(pres.ChartType.bar, series, {
       barDir: "bar",
@@ -261,6 +266,10 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
       dataLabelPosition: "outEnd",
       ...baseOpts,
     });
+    autoPolishSpec = {
+      kind: "hbar",
+      series_colors: paletteSlots.slice(0, Math.max(1, series.length)),
+    };
   } else if (kind === "stacked_100") {
     const colorSlots = chartSpec.colorSlots || ["accent1", "accent2", "accent3", "accent4"];
     const stackedPalette = colorSlots.map((slot) => resolveColorHex(theme, slot, "accent1"));
@@ -371,12 +380,18 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
       ...baseOpts,
     });
   } else if (kind === "doughnut") {
+    const sliceCount = Math.max(1, series[0]?.values?.length || 4);
+    const doughnutSlots = (chartSpec.colorSlots || ["accent1", "accent2", "accent3", "accent4"]).slice(0, sliceCount);
     slide.addChart(pres.ChartType.doughnut, series, {
       holeSize: 70,
       showPercent: true,
       showValue: false,
       ...baseOpts,
     });
+    autoPolishSpec = {
+      kind: "doughnut",
+      sector_colors: doughnutSlots,
+    };
     if (chartSpec.centerKpi) {
       const ck = chartSpec.centerKpi;
       const holeH = 0.86;

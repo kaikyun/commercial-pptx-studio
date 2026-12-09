@@ -801,16 +801,35 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                     old_tx = dLbls.find(f"{C}txPr")
                     if old_tx is not None:
                         dLbls.remove(old_tx)
-                    insert_ordered(dLbls, make_txpr(1200, True, "lt1"), DLBLS_ORDER)
+                    default_lbl_col = (
+                        _best_text_slot_on(sector_colors[0], theme_slots)
+                        if (theme_slots and sector_colors)
+                        else "lt1"
+                    )
+                    insert_ordered(dLbls, make_txpr(1200, True, default_lbl_col), DLBLS_ORDER)
+                    existing_dlbls = {}
                     for dl in dLbls.findall(f"{C}dLbl"):
                         idx_el = dl.find(f"{C}idx")
-                        p_i = int(idx_el.get("val")) if idx_el is not None else 0
-                        col_slot = sector_colors[min(p_i, len(sector_colors) - 1)]
+                        if idx_el is not None:
+                            existing_dlbls[int(idx_el.get("val"))] = dl
+                    for p_i, col_slot in enumerate(sector_colors):
                         txt_col = _best_text_slot_on(col_slot, theme_slots) if theme_slots else ("dk1" if col_slot == "accent4" else "lt1")
-                        otx = dl.find(f"{C}txPr")
-                        if otx is not None:
-                            dl.remove(otx)
-                        insert_ordered(dl, make_txpr(1200, True, txt_col), DLBL_ORDER)
+                        dl = existing_dlbls.get(p_i)
+                        if dl is None:
+                            dl = etree.Element(f"{C}dLbl")
+                            etree.SubElement(dl, f"{C}idx", val=str(p_i))
+                            insert_ordered(dl, make_txpr(1200, True, txt_col), DLBL_ORDER)
+                            for flag, val in [
+                                ("showLegendKey", "0"), ("showVal", "0"), ("showCatName", "0"),
+                                ("showSerName", "0"), ("showPercent", "1"), ("showBubbleSize", "0"),
+                            ]:
+                                insert_ordered(dl, etree.Element(f"{C}{flag}", val=val), DLBL_ORDER)
+                            insert_ordered(dLbls, dl, DLBLS_ORDER)
+                        else:
+                            otx = dl.find(f"{C}txPr")
+                            if otx is not None:
+                                dl.remove(otx)
+                            insert_ordered(dl, make_txpr(1200, True, txt_col), DLBL_ORDER)
 
     # Enforce strict OOXML CT_DLbl child ordering (idx must be first) on all <c:dLbl> nodes
     dlbl_rank = {tag: i for i, tag in enumerate(DLBL_ORDER)}
@@ -870,8 +889,308 @@ def apply_slide_transition(root, transition_kind, speed="med", dur_ms=700):
     _insert_slide_child(root, el, {"timing", "extLst"})
 
 
-def apply_restrained_animation(root, mode="none", trigger="auto", dur_ms=450, stagger_ms=120, max_targets=6):
-    """Idempotently inject XSD-valid minimal fade-in entrance timing on top-level content elements."""
+def _extract_elem_bbox_in(el, layout_ph_boxes=None):
+    """Return (x, y, w, h) in inches for a slide spTree child, falling back to layout placeholder bbox."""
+    xf = el.find(f"{P}xfrm")
+    if xf is None:
+        xf = el.find(f".//{A}xfrm")
+    if xf is not None:
+        off, ext = xf.find(f"{A}off"), xf.find(f"{A}ext")
+        if off is not None and ext is not None:
+            x = int(off.get("x", 0)) / 914400.0
+            y = int(off.get("y", 0)) / 914400.0
+            w = int(ext.get("cx", 0)) / 914400.0
+            h = int(ext.get("cy", 0)) / 914400.0
+            if w > 0 or h > 0:
+                return (x, y, w, h)
+    if layout_ph_boxes:
+        ph = el.find(f".//{P}ph")
+        if ph is not None and ph.get("idx") in layout_ph_boxes:
+            return layout_ph_boxes[ph.get("idx")]
+    return (0.0, 0.0, 0.0, 0.0)
+
+
+def _ensure_unique_spids(spTree):
+    """Ensure every cNvPr/@id in spTree is strictly unique (fixes PptxGenJS hardcoded sldNum id=25 collision)."""
+    used = set()
+    max_id = 1
+    nodes = []
+    for cnv in spTree.findall(f".//{P}cNvPr"):
+        raw = cnv.get("id")
+        try:
+            v = int(raw)
+        except (TypeError, ValueError):
+            v = 0
+        if v > max_id:
+            max_id = v
+        nodes.append((cnv, v))
+    for cnv, v in nodes:
+        if v <= 0 or v in used:
+            max_id += 1
+            cnv.set("id", str(max_id))
+            used.add(max_id)
+        else:
+            used.add(v)
+
+
+def _group_animation_targets(spTree, layout_name="", layout_ph_boxes=None):
+    """Collect and group slide content shapes into cohesive logical blocks in visual reading order.
+
+    Returns a list of non-empty spid lists: [[spid, ...], [spid, ...], ...].
+    - Never truncates mid-slide (eliminates the old max_targets=6 cutoff bug).
+    - Keeps chrome (PH_眉标, PH_标题, PH_页码, DECO_*) and diagram stage axes/gridlines static.
+    - Groups cohesive visual modules (KPI cards, TOC rows, quadrants, roadmap quarters, chart panels,
+      waterfall bars, process flow cards + icons) so each logical block fades in together in natural
+      reading order (top -> bottom, left -> right, main visual before bottom takeaway).
+    """
+    skip_names = {"PH_眉标", "PH_页码", "PH_标题"}
+    static_diag_prefixes = (
+        "DIAG_waterfall_grid_",
+        "DIAG_waterfall_axis",
+        "DIAG_matrix_yaxis",
+        "DIAG_matrix_xaxis",
+        "DIAG_parent_trunk",
+        "DIAG_parent_bus",
+    )
+
+    elems = []
+    for order_idx, child in enumerate(spTree):
+        lname = etree.QName(child).localname
+        if lname not in ("sp", "graphicFrame", "pic", "grpSp"):
+            continue
+        cnv = child.find(f".//{P}cNvPr")
+        if cnv is None or not cnv.get("id"):
+            continue
+        spid = cnv.get("id")
+        nm = cnv.get("name", "")
+        if nm in skip_names or nm.startswith("DECO_") or nm.startswith(static_diag_prefixes):
+            continue
+        ph = child.find(f".//{P}ph")
+        if ph is not None and ph.get("type") in ("sldNum", "dt", "ftr", "hdr", "title"):
+            continue
+        if lname == "sp" and not nm.startswith(("DIAG_", "ICON_")):
+            has_txt = any((t.text or "").strip() for t in child.findall(f".//{A}t"))
+            if not has_txt:
+                continue
+        bbox = _extract_elem_bbox_in(child, layout_ph_boxes)
+        elems.append({
+            "spid": spid,
+            "name": nm,
+            "tag": lname,
+            "x": bbox[0],
+            "y": bbox[1],
+            "w": bbox[2],
+            "h": bbox[3],
+            "cx": bbox[0] + bbox[2] / 2.0,
+            "cy": bbox[1] + bbox[3] / 2.0,
+            "order": order_idx,
+        })
+
+    if not elems:
+        return []
+
+    by_name = {}
+    for e in elems:
+        by_name.setdefault(e["name"], []).append(e)
+
+    assigned = set()
+    groups = []
+
+    def add_group(items):
+        spids = []
+        for it in items:
+            if it["spid"] not in assigned:
+                assigned.add(it["spid"])
+                spids.append(it["spid"])
+        if spids:
+            groups.append(spids)
+
+    def by_names(*names):
+        out = []
+        for nm in names:
+            out.extend(by_name.get(nm, []))
+        return out
+
+    has_diag = any(e["name"].startswith("DIAG_") for e in elems)
+
+    if has_diag:
+        # Logical grouping for L13 native consulting diagrams (waterfall, order, parent, matrix, etc.)
+        bottom_takeaway = [e for e in elems if e["name"] == "PH_导语" or (e["name"].startswith("PH_") and e["y"] >= 5.5)]
+        takeaway_ids = {e["spid"] for e in bottom_takeaway}
+        diag_elems = [e for e in elems if e["name"].startswith("DIAG_") and e["spid"] not in takeaway_ids]
+        icon_elems = [e for e in elems if e["name"].startswith("ICON_") and e["spid"] not in takeaway_ids]
+
+        step_buckets = {}
+        step_x_ranges = {}
+
+        for e in diag_elems:
+            nm = e["name"]
+            m_wf_conn = re.match(r"^DIAG_waterfall_conn_(\d+)$", nm)
+            m_ord_arr = re.match(r"^DIAG_order_arrow_(\d+)$", nm)
+            m_tail = re.search(r"_(\d+)$", nm)
+            if m_wf_conn:
+                # Bridge connector from bar k -> k+1 appears with bar k+1
+                key = (1, int(m_wf_conn.group(1)) + 1)
+            elif m_ord_arr:
+                # Forward arrow from step k -> k+1 appears with step k+1
+                key = (1, int(m_ord_arr.group(1)) + 1)
+            elif any(tok in nm for tok in ("_root_", "_hub_", "_core_")):
+                key = (0, 0)
+            elif m_tail:
+                idx_val = int(m_tail.group(1))
+                # Keep overlap/pyramid right-side info cards aligned with their step or after main shapes
+                band = 2 if "_info_" in nm else 1
+                key = (band, idx_val)
+            else:
+                key = (1, int(round(e["x"])))
+
+            step_buckets.setdefault(key, []).append(e)
+            if e["w"] > 0.4:
+                cur = step_x_ranges.get(key)
+                x0, x1 = e["x"], e["x"] + e["w"]
+                step_x_ranges[key] = (min(cur[0], x0), max(cur[1], x1)) if cur else (x0, x1)
+
+        # Attach each ICON_* to the diagram step whose horizontal box contains it (or nearest step)
+        for ic in icon_elems:
+            best_key = None
+            for k, (x0, x1) in step_x_ranges.items():
+                if x0 - 0.15 <= ic["cx"] <= x1 + 0.15:
+                    best_key = k
+                    break
+            if best_key is None and step_x_ranges:
+                best_key = min(
+                    step_x_ranges.keys(),
+                    key=lambda k: abs(ic["cx"] - (step_x_ranges[k][0] + step_x_ranges[k][1]) / 2.0),
+                )
+            if best_key is not None:
+                step_buckets.setdefault(best_key, []).append(ic)
+
+        for k in sorted(step_buckets.keys()):
+            bucket = sorted(step_buckets[k], key=lambda e: (round(e["y"], 2), round(e["x"], 2), e["order"]))
+            add_group(bucket)
+
+        # Any remaining non-takeaway content before takeaway
+        rem_mid = [e for e in elems if e["spid"] not in assigned and e["spid"] not in takeaway_ids]
+        if rem_mid:
+            rem_mid.sort(key=lambda e: (round(e["y"] / 0.8), round(e["x"], 2), e["order"]))
+            for e in rem_mid:
+                add_group([e])
+
+        if bottom_takeaway:
+            add_group(bottom_takeaway)
+
+    elif layout_name.startswith(("L01_", "L10_")):
+        add_group(by_names("PH_导语"))
+        add_group(by_names("PH_正文"))
+
+    elif layout_name.startswith("L02_"):
+        add_group(by_names("PH_导语"))
+        for k in range(1, 6):
+            add_group(by_names(f"PH_目录序号_{k}", f"PH_目录条目_{k}", f"PH_目录页码_{k}"))
+
+    elif layout_name.startswith("L03_"):
+        add_group(by_names("PH_KPI数字"))
+        add_group(by_names("PH_导语"))
+
+    elif layout_name.startswith("L04_"):
+        add_group(by_names("PH_KPI标签", "PH_KPI数字", "PH_KPI同比", "PH_导语"))
+        for k in range(1, 4):
+            add_group(by_names(f"PH_KPI标签_{k}", f"PH_KPI同比_{k}", f"PH_KPI数字_{k}"))
+
+    elif layout_name.startswith(("L05_", "L09_")):
+        add_group(by_names("PH_KPI数字", "PH_KPI标签"))
+        add_group(by_names("PH_正文"))
+        visuals = [e for e in elems if e["spid"] not in assigned and (e["tag"] in ("graphicFrame", "pic") or e["name"].startswith("FIX_"))]
+        visuals.sort(key=lambda e: (round(e["x"], 2), round(e["y"], 2)))
+        add_group(visuals)
+
+    elif layout_name.startswith("L06_"):
+        gframes = sorted([e for e in elems if e["tag"] == "graphicFrame"], key=lambda e: e["x"])
+        left_vis = [gframes[0]] if len(gframes) >= 1 else []
+        right_vis = [gframes[1]] if len(gframes) >= 2 else []
+        for e in elems:
+            if e["name"].startswith("FIX_"):
+                (left_vis if e["cx"] < 6.667 else right_vis).append(e)
+        add_group(by_names("PH_KPI标签_左") + left_vis + by_names("PH_正文_左"))
+        add_group(by_names("PH_KPI标签_右") + right_vis + by_names("PH_正文_右"))
+
+    elif layout_name.startswith(("L07_", "L08_")):
+        for q in ("Q1", "Q2", "Q3", "Q4"):
+            add_group(by_names(f"PH_KPI标签_{q}", f"PH_导语_{q}", f"PH_正文_{q}"))
+
+    elif layout_name.startswith("L11_"):
+        add_group(by_names("PH_KPI数字", "PH_KPI标签"))
+        for k in range(1, 6):
+            add_group(by_names(f"PH_要点指标_{k}", f"PH_要点正文_{k}"))
+
+    elif layout_name.startswith("L12_"):
+        # Top full-width chart enters FIRST, then the 3 bottom insight cards left-to-right
+        top_charts = [e for e in elems if e["tag"] in ("graphicFrame", "pic") or e["name"].startswith("FIX_")]
+        add_group(top_charts)
+        for k in range(1, 4):
+            add_group(by_names(f"PH_要点标签_{k}", f"PH_正文_{k}"))
+
+    # Fallback / catch-all: any remaining unassigned shapes sorted in natural reading order (top->bottom, left->right)
+    leftovers = [e for e in elems if e["spid"] not in assigned]
+    if leftovers:
+        leftovers.sort(key=lambda e: (round(e["y"] / 0.9), round(e["x"], 2), e["order"]))
+        for e in leftovers:
+            add_group([e])
+
+    return groups
+
+
+def _append_fade_effect_par(parent_child_tn, spid, node_type, delay_ms, dur_ms, nid_box):
+    """Append one standard PowerPoint entrance fade-in <p:par> (set visible + animEffect fade)."""
+    par = etree.SubElement(parent_child_tn, f"{P}par")
+    cTn = etree.SubElement(
+        par, f"{P}cTn",
+        id=str(nid_box[0]), presetID="10", presetClass="entr", presetSubtype="0",
+        fill="hold", grpId="0", nodeType=node_type,
+    )
+    nid_box[0] += 1
+    st = etree.SubElement(cTn, f"{P}stCondLst")
+    etree.SubElement(st, f"{P}cond", delay=str(int(delay_ms)))
+    ch = etree.SubElement(cTn, f"{P}childTnLst")
+
+    set_el = etree.SubElement(ch, f"{P}set")
+    cBhvr_set = etree.SubElement(set_el, f"{P}cBhvr")
+    cTn_set = etree.SubElement(cBhvr_set, f"{P}cTn", id=str(nid_box[0]), dur="1", fill="hold")
+    nid_box[0] += 1
+    st_set = etree.SubElement(cTn_set, f"{P}stCondLst")
+    etree.SubElement(st_set, f"{P}cond", delay="0")
+    tgt_set = etree.SubElement(cBhvr_set, f"{P}tgtEl")
+    etree.SubElement(tgt_set, f"{P}spTgt", spid=str(spid))
+    attr_set = etree.SubElement(cBhvr_set, f"{P}attrNameLst")
+    etree.SubElement(attr_set, f"{P}attrName").text = "style.visibility"
+    to_el = etree.SubElement(set_el, f"{P}to")
+    etree.SubElement(to_el, f"{P}strVal", val="visible")
+
+    anim = etree.SubElement(ch, f"{P}animEffect", transition="in", filter="fade")
+    cBhvr_a = etree.SubElement(anim, f"{P}cBhvr")
+    etree.SubElement(cBhvr_a, f"{P}cTn", id=str(nid_box[0]), dur=str(int(dur_ms)))
+    nid_box[0] += 1
+    tgt_a = etree.SubElement(cBhvr_a, f"{P}tgtEl")
+    etree.SubElement(tgt_a, f"{P}spTgt", spid=str(spid))
+
+
+def apply_restrained_animation(
+    root,
+    mode="none",
+    trigger="auto",
+    dur_ms=450,
+    stagger_ms=180,
+    layout_name="",
+    layout_ph_boxes=None,
+):
+    """Idempotently inject XSD-valid, reading-order logical-group fade-in entrance timing.
+
+    - In `auto` mode: wraps all logical blocks in ONE auto-starting mainSeq container (`delay="0"`),
+      where Group 0 starts at `0ms` (`afterEffect`, siblings `withEffect`), Group 1 at `stagger_ms`
+      (`withEffect`), Group 2 at `2 * stagger_ms`, etc. — smooth cascading reveal with zero clicks.
+    - In `click` mode: creates one `delay="indefinite"` click group per logical block (`clickEffect`
+      for the first element + `withEffect` for co-grouped elements so one click reveals one block).
+    """
     if not mode or mode == "none":
         return
 
@@ -882,30 +1201,9 @@ def apply_restrained_animation(root, mode="none", trigger="auto", dur_ms=450, st
     if spTree is None:
         return
 
-    skip_names = {"PH_眉标", "PH_页码", "PH_标题"}
-    spids = []
-    for child in spTree:
-        lname = etree.QName(child).localname
-        if lname not in ("sp", "graphicFrame", "pic"):
-            continue
-        cnv = child.find(f".//{P}cNvPr")
-        if cnv is None or not cnv.get("id"):
-            continue
-        nm = cnv.get("name", "")
-        if nm in skip_names or nm.startswith(("DECO_", "ICON_")):
-            continue
-        ph = child.find(f".//{P}ph")
-        if ph is not None and ph.get("type") in ("sldNum", "dt", "ftr", "hdr", "title"):
-            continue
-        if lname == "sp":
-            has_txt = any((t.text or "").strip() for t in child.findall(f".//{A}t"))
-            if not has_txt:
-                continue
-        spids.append(cnv.get("id"))
-        if len(spids) >= max_targets:
-            break
-
-    if not spids:
+    _ensure_unique_spids(spTree)
+    groups = _group_animation_targets(spTree, layout_name=layout_name, layout_ph_boxes=layout_ph_boxes)
+    if not groups:
         return
 
     timing = etree.Element(f"{P}timing")
@@ -917,54 +1215,48 @@ def apply_restrained_animation(root, mode="none", trigger="auto", dur_ms=450, st
     cTn_seq = etree.SubElement(seq, f"{P}cTn", id="2", dur="indefinite", nodeType="mainSeq")
     child_seq = etree.SubElement(cTn_seq, f"{P}childTnLst")
 
-    nid = 3
-    for idx, spid in enumerate(spids):
-        is_click = (trigger == "click")
+    nid_box = [3]
+
+    if trigger == "click":
+        for grp in groups:
+            par1 = etree.SubElement(child_seq, f"{P}par")
+            cTn1 = etree.SubElement(par1, f"{P}cTn", id=str(nid_box[0]), fill="hold")
+            nid_box[0] += 1
+            st1 = etree.SubElement(cTn1, f"{P}stCondLst")
+            etree.SubElement(st1, f"{P}cond", delay="indefinite")
+            ch1 = etree.SubElement(cTn1, f"{P}childTnLst")
+
+            par2 = etree.SubElement(ch1, f"{P}par")
+            cTn2 = etree.SubElement(par2, f"{P}cTn", id=str(nid_box[0]), fill="hold")
+            nid_box[0] += 1
+            st2 = etree.SubElement(cTn2, f"{P}stCondLst")
+            etree.SubElement(st2, f"{P}cond", delay="0")
+            ch2 = etree.SubElement(cTn2, f"{P}childTnLst")
+
+            for m_idx, spid in enumerate(grp):
+                ntype = "clickEffect" if m_idx == 0 else "withEffect"
+                _append_fade_effect_par(ch2, spid, ntype, 0, dur_ms, nid_box)
+    else:
+        # Standard PowerPoint single auto-entry container with cumulative per-group stagger delays
         par1 = etree.SubElement(child_seq, f"{P}par")
-        cTn1 = etree.SubElement(par1, f"{P}cTn", id=str(nid), fill="hold")
-        nid += 1
+        cTn1 = etree.SubElement(par1, f"{P}cTn", id=str(nid_box[0]), fill="hold")
+        nid_box[0] += 1
         st1 = etree.SubElement(cTn1, f"{P}stCondLst")
-        etree.SubElement(st1, f"{P}cond", delay=("indefinite" if is_click else ("0" if idx == 0 else str(stagger_ms))))
+        etree.SubElement(st1, f"{P}cond", delay="0")
         ch1 = etree.SubElement(cTn1, f"{P}childTnLst")
 
         par2 = etree.SubElement(ch1, f"{P}par")
-        cTn2 = etree.SubElement(par2, f"{P}cTn", id=str(nid), fill="hold")
-        nid += 1
+        cTn2 = etree.SubElement(par2, f"{P}cTn", id=str(nid_box[0]), fill="hold")
+        nid_box[0] += 1
         st2 = etree.SubElement(cTn2, f"{P}stCondLst")
         etree.SubElement(st2, f"{P}cond", delay="0")
         ch2 = etree.SubElement(cTn2, f"{P}childTnLst")
 
-        ntype = "clickEffect" if is_click else ("afterEffect" if idx == 0 else "withEffect")
-        par3 = etree.SubElement(ch2, f"{P}par")
-        cTn3 = etree.SubElement(
-            par3, f"{P}cTn",
-            id=str(nid), presetID="10", presetClass="entr", presetSubtype="0",
-            fill="hold", grpId="0", nodeType=ntype,
-        )
-        nid += 1
-        st3 = etree.SubElement(cTn3, f"{P}stCondLst")
-        etree.SubElement(st3, f"{P}cond", delay="0")
-        ch3 = etree.SubElement(cTn3, f"{P}childTnLst")
-
-        set_el = etree.SubElement(ch3, f"{P}set")
-        cBhvr_set = etree.SubElement(set_el, f"{P}cBhvr")
-        cTn_set = etree.SubElement(cBhvr_set, f"{P}cTn", id=str(nid), dur="1", fill="hold")
-        nid += 1
-        st_set = etree.SubElement(cTn_set, f"{P}stCondLst")
-        etree.SubElement(st_set, f"{P}cond", delay="0")
-        tgt_set = etree.SubElement(cBhvr_set, f"{P}tgtEl")
-        etree.SubElement(tgt_set, f"{P}spTgt", spid=str(spid))
-        attr_set = etree.SubElement(cBhvr_set, f"{P}attrNameLst")
-        etree.SubElement(attr_set, f"{P}attrName").text = "style.visibility"
-        to_el = etree.SubElement(set_el, f"{P}to")
-        etree.SubElement(to_el, f"{A}strVal" if False else f"{P}strVal", val="visible")
-
-        anim = etree.SubElement(ch3, f"{P}animEffect", transition="in", filter="fade")
-        cBhvr_a = etree.SubElement(anim, f"{P}cBhvr")
-        etree.SubElement(cBhvr_a, f"{P}cTn", id=str(nid), dur=str(int(dur_ms)))
-        nid += 1
-        tgt_a = etree.SubElement(cBhvr_a, f"{P}tgtEl")
-        etree.SubElement(tgt_a, f"{P}spTgt", spid=str(spid))
+        for g_idx, grp in enumerate(groups):
+            delay_ms = g_idx * int(stagger_ms)
+            for m_idx, spid in enumerate(grp):
+                ntype = "afterEffect" if (g_idx == 0 and m_idx == 0) else "withEffect"
+                _append_fade_effect_par(ch2, spid, ntype, delay_ms, dur_ms, nid_box)
 
     prevC = etree.SubElement(seq, f"{P}prevCondLst")
     c_p = etree.SubElement(prevC, f"{P}cond", evt="onPrev", delay="0")
@@ -1072,6 +1364,8 @@ def polish_pptx(
     transition_skip_cover=False,
     animate="none",
     animate_trigger="auto",
+    animate_stagger_ms=180,
+    animate_only=False,
     theme_obj=None,
     out_path=None,
     theme_only=False,
@@ -1082,6 +1376,8 @@ def polish_pptx(
         validate_theme_obj(theme_obj)
 
     layout_ph_names = {}
+    layout_titles = {}
+    layout_ph_boxes = {}
     slide_to_layout = {}
 
     with zipfile.ZipFile(pptx_path, "r") as zscan:
@@ -1104,6 +1400,7 @@ def polish_pptx(
                     lr = etree.fromstring(zscan.read(nm))
                     csld = lr.find(f"{P}cSld")
                     lname = csld.get("name", "") if csld is not None else ""
+                    layout_titles[nm] = lname
                     canonical = layout_ph_order.get(lname, [])
                     non_num_phs = [
                         sp for sp in lr.findall(f".//{P}sp")
@@ -1118,17 +1415,21 @@ def polish_pptx(
                         if len(filtered) == len(non_num_phs):
                             canonical = filtered
                     ph_map = {}
+                    ph_boxes = {}
                     seq = 0
                     for sp in lr.findall(f".//{P}sp"):
                         ph = sp.find(f".//{P}ph")
                         if ph is not None and ph.get("idx"):
+                            idx_val = ph.get("idx")
+                            ph_boxes[idx_val] = _extract_elem_bbox_in(sp)
                             if ph.get("type") == "sldNum":
-                                ph_map[ph.get("idx")] = "PH_页码"
+                                ph_map[idx_val] = "PH_页码"
                             else:
                                 if seq < len(canonical):
-                                    ph_map[ph.get("idx")] = canonical[seq]
+                                    ph_map[idx_val] = canonical[seq]
                                 seq += 1
                     layout_ph_names[nm] = ph_map
+                    layout_ph_boxes[nm] = ph_boxes
                 elif re.match(r"^ppt/slides/_rels/slide\d+\.xml\.rels$", nm):
                     rr = etree.fromstring(zscan.read(nm))
                     sname = nm.replace("ppt/slides/_rels/", "ppt/slides/").replace(".rels", "")
@@ -1157,6 +1458,27 @@ def polish_pptx(
                     data = data.replace(b'<c:crossesAt val="autoZero"/>', b'<c:crosses val="autoZero"/>')
 
                 if theme_only:
+                    zout.writestr(name, data)
+                    continue
+
+                if animate_only:
+                    if re.match(r"^ppt/slides/slide\d+\.xml$", name):
+                        root = etree.fromstring(data)
+                        slide_num_m = re.search(r"slide(\d+)\.xml$", name)
+                        s_num = int(slide_num_m.group(1)) if slide_num_m else 1
+                        if transition != "none" and not (transition_skip_cover and s_num == 1):
+                            apply_slide_transition(root, transition, speed=transition_speed, dur_ms=transition_ms)
+                        if animate != "none":
+                            lay_path = slide_to_layout.get(name, "")
+                            apply_restrained_animation(
+                                root,
+                                mode=animate,
+                                trigger=animate_trigger,
+                                stagger_ms=animate_stagger_ms,
+                                layout_name=layout_titles.get(lay_path, ""),
+                                layout_ph_boxes=layout_ph_boxes.get(lay_path),
+                            )
+                        data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
                     zout.writestr(name, data)
                     continue
 
@@ -1297,7 +1619,15 @@ def polish_pptx(
                         if transition != "none" and not (transition_skip_cover and s_num == 1):
                             apply_slide_transition(root, transition, speed=transition_speed, dur_ms=transition_ms)
                         if animate != "none":
-                            apply_restrained_animation(root, mode=animate, trigger=animate_trigger)
+                            lay_path = slide_to_layout.get(name, "")
+                            apply_restrained_animation(
+                                root,
+                                mode=animate,
+                                trigger=animate_trigger,
+                                stagger_ms=animate_stagger_ms,
+                                layout_name=layout_titles.get(lay_path, ""),
+                                layout_ph_boxes=layout_ph_boxes.get(lay_path),
+                            )
 
                     data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
@@ -1352,6 +1682,8 @@ def main():
     parser.add_argument("--transition-skip-cover", action="store_true", help="Do not apply transition to slide 1 (cover)")
     parser.add_argument("--animate", choices=["none", "fade_in"], default="none", help="Optional minimal entrance animation")
     parser.add_argument("--animate-trigger", choices=["auto", "click"], default="auto")
+    parser.add_argument("--animate-stagger-ms", type=int, default=180, help="Per-logical-block stagger delay in ms (default: 180)")
+    parser.add_argument("--animate-only", action="store_true", help="Only rewrite slide entrance timing (and optional transition), preserving all charts/themes/visuals verbatim")
     args = parser.parse_args()
 
     try:
@@ -1372,6 +1704,8 @@ def main():
             transition_skip_cover=args.transition_skip_cover,
             animate=args.animate,
             animate_trigger=args.animate_trigger,
+            animate_stagger_ms=args.animate_stagger_ms,
+            animate_only=args.animate_only,
             theme_obj=theme_obj,
             out_path=args.out_path,
             theme_only=args.theme_only,

@@ -55,7 +55,7 @@ description: >-
 | `slide_count` | 模板总页数 | 商业默认 `16` 页；艺术画册/作品集默认 `10–14` 页（风格确认后先出 `1` 页代表性样版定调） |
 | `skin_variants` | 是否基于同一 `schemeClr` 骨架衍生多套主题皮肤 | 默认 `1` 套主皮肤；可按指令追加 2–3 套 |
 | `transition` | 原生页面切换：`none` / `fade` / `morph`（平滑切换，自动附 `mc:Fallback` 淡出）/ `push` | 默认 `none`；苹果风 `S05/S05-L`、路演风 `S06/S08` 推荐 `morph` |
-| `animate` | 可选轻量入场动画：`none` / `fade_in`（`auto` 自动渐显或 `click` 点击渐显，每页至多 6 个主元素） | 默认 `none`；门禁 1 与页面切换一并供用户确认 |
+| `animate` | 可选轻量入场动画：`none` / `fade_in`（按版式逻辑区块与视觉阅读顺序成组渐显，`auto` 默认每块递增 `180ms` 错峰自动入场，或 `click` 按逻辑块单击入场；自动去重 `cNvPr/@id` 防撞号） | 默认 `none`；门禁 1 与页面切换一并供用户确认 |
 | `include_notes` | 是否为每页写入原生演讲者备注（含「汇报话术示例 + 买家修改提示」） | 默认 `true`（通过 `addSlideNotes()` 写入，`verify_deck.py --require-notes` 可强检） |
 | `use_icons` | 是否在卡片与逻辑图解页按需启用 32 个纯原生几何矢量图标（全绑 `schemeClr`） | 默认 `true`（按需启用）；用户可在门禁 1 显式关闭 |
 | `brand_source` | 可选：参考旧 `.pptx`/截图（`.png`/`.jpg`/`.webp`）/`.pdf`（自动提炼 WCAG 12 槽位品牌色与字体审计）或业务源文档（`.docx/.xlsx/.csv/.pdf/.pptx/.md`） | 留空走从零创作；门禁 1 主动提示可传入，传入后先运行 `extract_brand_profile.py` / `ingest_source.py` |
