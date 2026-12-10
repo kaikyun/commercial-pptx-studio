@@ -39,6 +39,7 @@
 
 ## 4. OOXML XSD 校验与图表细节
 - **空 ZIP 目录项与单遍主题注入**：`pptxgenjs`（内嵌 `JSZip`）会写出空目录项触发 `validate.py` 告警，`polish_ooxml.py --theme <theme.json>` 已合并原 `apply_theme.js` 的 5 项快速失败校验、`<c:crossesAt val="autoZero"/>` 修复与空目录项剥离，单遍内存完成并经 `try/finally + os.replace` 原子写盘。
+- **多 run 富文本段落重复 `<a:pPr>`（`pptxgenjs 4.0.1` 已知缺陷）**：当同一段落包含多个富文本 run（如同段变色指标或 `matrix_2x2` 标题+副标）时，`pptxgenjs 4.0.1` 会在每个 `<a:r>` 前重复写入 `<a:pPr>`，违反 OOXML `CT_TextParagraph` XSD（`<a:p>` 内仅允许最多 1 个 `<a:pPr>` 且须居首位）。`polish_ooxml.py` 的 `dedup_paragraph_ppr()` 已自动在所有 slide/layout/master/notes/chart XML 中清除重复 `<a:pPr>` 并将保留的 `<a:pPr>` 置首。
 - **图表 XSD 子元素严格序（含 `CT_DLbl`）**：`c:catAx`/`c:valAx`、`c:dLbls`、`c:dLbl`、`c:ser`（柱/折线/环形）、`c:legend` 的子标签顺序在 XSD 中极严格，任何新增节点必须通过 `insert_ordered()` 按各自专属顺序表插入。特别注意：**单个 `<c:dLbl>` 必须使用 `DLBL_ORDER`（`<c:idx>` 必须排首位），严禁混用 `DLBLS_ORDER` 把 `<c:txPr>` 插在 `<c:idx>` 之前**，否则 PowerPoint/WPS 桌面端会锁定图表无法编辑数据（已在 `polish_ooxml.py` 自动重排、`verify_deck.py` V22 自动校验）。
 - **环形图各扇区百分比对比度与中心数字边界**：`pptxgenjs` 会为每个扇区生成独立 `<c:dLbl>` 并写死 `dk1` Regular，须在 `polish_ooxml.py` 中遍历每个 `<c:dLbl>` 按扇区底色明暗分别设为 `lt1 Bold` 或 `dk1 Bold`；环形中心叠加大数字（如 `FIX_环形居中数字`）须将文本框边界收紧在空心圆内部，并使用 `breakLine: true` 独立段落居中，避免遮挡扇区点击编辑。
 - **折线图峰值与终点防碰撞**：为 `accent2` 峰值圆点同时补 `0.5pt accent2` 边框（确保 LibreOffice 显色），并将下降段终点标签设为 `<c:dLblPos val="b"/>` 避开折线。

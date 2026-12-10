@@ -312,8 +312,24 @@ def replace_srgb_with_scheme(root, hex_to_scheme, is_chart=False):
             parent.replace(srgb, scheme)
 
 
+def dedup_paragraph_ppr(root):
+    """Deduplicate <a:pPr> inside <a:p> (pptxgenjs 4.0.1 emits one per run in multi-run paragraphs)
+    and enforce index-0 placement per OOXML CT_TextParagraph XSD."""
+    for p in root.iter(f"{A}p"):
+        pprs = [child for child in p if child.tag == f"{A}pPr"]
+        if not pprs:
+            continue
+        primary = pprs[0]
+        for extra in pprs[1:]:
+            p.remove(extra)
+        if p.index(primary) != 0:
+            p.remove(primary)
+            p.insert(0, primary)
+
+
 def normalize_fonts_in_tree(root, major_font, minor_font):
-    """Normalize fonts to theme slots (+mj/+mn), enforce >=12pt, strip pitchFamily/charset."""
+    """Normalize fonts to theme slots (+mj/+mn), enforce >=12pt, strip pitchFamily/charset, and dedup <a:pPr>."""
+    dedup_paragraph_ppr(root)
     for rpr in root.iter(f"{A}rPr", f"{A}defRPr", f"{A}endParaRPr"):
         if rpr.get("lang") == "en-US":
             rpr.set("lang", "zh-CN")

@@ -53,7 +53,7 @@ description: >-
 | `deck_mode` | 内容轨道：`data_report`（商业数据汇报）/ `visual_art`（艺术画册·品牌提案·策展·作品集）/ `hybrid`（视觉叙事+少量核心数据） | 按岗位与风格自动路由：经营/销售/财务复盘 → `data_report`；品牌/策展/作品集/艺术风 → `visual_art`；发布会/融资路演 → `hybrid` |
 | `render_engine` | 视觉渲染引擎：`vector_grid`（12 栏商业网格 `master_grid_lib.js`）/ `vector_art`（**引擎 A** 纯矢量艺术母版 `art_master_lib.js`）/ `art_layer_hybrid`（**引擎 B** 无文字艺术图层 + 原生可编辑文字层 `art_master_lib.js`） | 按风格自动匹配：商业报告 → `vector_grid`；包豪斯/新粗野/孟菲斯 → `vector_art`；宋代水墨/禅意画廊/印象派油画/胶片画册 → `art_layer_hybrid` |
 | `style_id` | 商业风格 `S01`–`S14` 或艺术风格 `A01`–`A06`（详见 [style-catalog.md](./references/style-catalog.md)） | **无固定默认**：未指定时，按 `role_scenario` 与行业气质从 4 大派系中动态挑选 **3 个差异化风格**（如 1 浅色极简 + 1 深色旗舰/路演 + 1 行业/先锋特色）供用户点选，**严禁每次习惯性默认首推 `S02-A`** |
-| `slide_count` | 模板总页数 | 商业默认 `16` 页；艺术画册/作品集默认 `10–14` 页（风格确认后先出 `1` 页代表性样版定调） |
+| `slide_count` | 模板总页数 | **无固定硬编码，按场景/汇报时长/商品定位在门禁 1 动态推荐 2–3 个档位供点选**（底层引擎与验收支持任意页数）：精简/月度汇报 `10–12` 页、标准年终汇报（15–20 分钟）`16–20` 页、旗舰可删减商用全套 `20–24` 页；艺术画册/作品集 `10–14` 页（风格确认后均先出 `1` 页代表性样版定调；**严禁每次机械默认落入 16 页**） |
 | `skin_variants` | 是否基于同一 `schemeClr` 骨架衍生多套主题皮肤 | 默认 `1` 套主皮肤；可按指令追加 2–3 套 |
 | `transition` | 原生页面切换：`none` / `fade` / `morph`（平滑切换，自动附 `mc:Fallback` 淡出）/ `push` | 默认 `none`；苹果风 `S05/S05-L`、路演风 `S06/S08` 推荐 `morph` |
 | `animate` | 可选轻量入场动画：`none` / `fade_in`（按版式逻辑区块与视觉阅读顺序成组渐显，`auto` 默认每块递增 `180ms` 错峰自动入场，或 `click` 按逻辑块单击入场；自动去重 `cNvPr/@id` 防撞号） | 默认 `none`；门禁 1 与页面切换一并供用户确认 |
@@ -96,6 +96,7 @@ description: >-
      3. **先锋几何 / 行业清爽系**：`S09` 新粗野先锋海报、`S10` 暗盒孟菲斯波普、`S11` 包豪斯原色构成、`S12` 冰川澄蓝医疗教育、`S13` 宋锦宣纸国风、`S14` 北欧森系 ESG；
      4. **艺术画册双引擎系（零表格画廊风）**：`A01` 新中式宋代水墨（引擎 B）、`A02` 包豪斯构成主义画册（引擎 A）、`A03` 新粗野拼贴 Zine（引擎 A）、`A04` 原研哉禅意光影画廊（引擎 B）、`A05` 莫奈印象派油画肌理（引擎 B）、`A06` 暗房复古胶片摄影（引擎 B）。
    - **门禁 1 主动提示的增强选项与素材入口**（不新增门禁，随确认单一并展示）：
+     - **页数档位动态建议**：结合目标岗位、汇报时长与虚拟商品定价定位，给出 2–3 个页数建议（如精简 `12` 页 / 标准 `16–20` 页 / 旗舰可删减全套 `24` 页；艺术画册 `10–14` 页），避免每次机械默认 16 页；
      - **动效选项**：页面切换（`none` 无 / `fade` 淡出 / `morph` 平滑切换 / `push` 推进）+ 轻量入场动画（`none` 无 / `fade_in(auto)` 自动渐显 / `fade_in(click)` 点击渐显）；
      - **视觉与交付增强**：逐页原生演讲者备注（默认开启：汇报话术示例 + 买家修改提示）+ 卡片/图解原生矢量图标（默认按需启用，72 个全绑 `schemeClr` 纯填充矢量图标）；
      - **外部素材与 Figma 协同提示（可选，默认纯本地不启用）**：主动提示用户“① 如手头有参考旧 `.pptx` / 参考截图（`.png`/`.jpg`）/ 参考 `.pdf` 或 `.docx`/`.xlsx`/`.csv`/`.pdf`/`.md` 业务资料，可直接发我接入；② 如想借 **Figma** 提炼精准版式色盘或可视化微调样版，可选填 `from_url`（发 Figma 链接）或 `draft_in_figma`（让 AI 先在 Figma 建 1 页样版供鼠标微调），不选则默认纯本地执行”。
@@ -129,7 +130,7 @@ description: >-
 8. **S4 全篇生成、OOXML 精修与自动/视觉全检**（AI 自动执行）：
    - 严格沿用门禁 2 已定调的单页样版母版与引擎直接生成全篇 `v1.pptx`（**首选声明式编译**：输出 ~220 行 `deck_spec.json`〔显式指定 `style_id` 与 `layout_id`：`L01`–`L13` 或艺术轨 `AL01`–`AL08`〕，调用 [scripts/compile_deck.js](./scripts/compile_deck.js) `--polish` 一次完成 5 造型语法母版编译 + 单遍主题精修；底层基于 [registry/styles.json](./registry/styles.json)、共享原语 [surface_primitives.js](./scripts/surface_primitives.js)、[grammar_masters.js](./scripts/grammar_masters.js)、[master_grid_lib.js](./scripts/master_grid_lib.js) 与 [art_master_lib.js](./scripts/art_master_lib.js)，内置 9 种原生图解原子 [diagram_atoms.js](./scripts/diagram_atoms.js)、矢量图标 [icon_registry.js](./scripts/icon_registry.js) 及 `addSlideNotes()` 演讲者备注；引擎 B 须按 [art-engine-spec.md](./references/art-engine-spec.md) 先顺序生成无文字艺术层并看图确认 0 伪字后再嵌入）。
    - 依次调用内嵌引擎与精修/校验脚本：
-     1. **单遍主题注入与 OOXML 精修**：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（传入 `--theme <theme.json>` 单遍内存完成 5 项快速失败校验 + 12 槽位主题注入 + `theme1.xml` `latin`/`ea`/`Hans`/`Hant` 字体绑定 + 清空 `pitchFamily`/`charset` + 全量 `srgbClr→schemeClr`（含 `notesSlides`）+ `≥12pt` 兜底 + 传播 `PH_*` 占位符名 + 图表去噪与 XSD 严序 + 剥离遮挡占位符与空 ZIP 目录；按需附加 `--transition fade|morph|push` 与 `--animate fade_in`；使用 `compile_deck.js --polish` 时自动联动执行；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
+     1. **单遍主题注入与 OOXML 精修**：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（传入 `--theme <theme.json>` 单遍内存完成 5 项快速失败校验 + 12 槽位主题注入 + `theme1.xml` `latin`/`ea`/`Hans`/`Hant` 字体绑定 + 清空 `pitchFamily`/`charset` + 自动去重多 run 段落 `<a:pPr>` 并置首 + 全量 `srgbClr→schemeClr`（含 `notesSlides`）+ `≥12pt` 兜底 + 传播 `PH_*` 占位符名 + 图表去噪与 XSD 严序 + 剥离遮挡占位符与空 ZIP 目录；按需附加 `--transition fade|morph|push` 与 `--animate fade_in`；使用 `compile_deck.js --polish` 时自动联动执行；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
      2. **渲染前强制早检（必跑，先拦截结构与孤字隐患再渲染）**：
         - `validate.py` OOXML 全量校验：`<skill>/.venv/bin/python <skill>/scripts/ooxml_engine/office/validate.py <out.pptx>`（覆盖 PPTX 15 项校验，必须 0 报错）；
         - **强制必跑**早期结构快检：`<skill>/.venv/bin/python <skill>/scripts/verify_deck.py <out.pptx> --stage early --style-id <S01..S14|A01..A06> [--grammar swiss|bento|brutalist|hud|gallery] [--no-require-notes]`（自动从 `registry/styles.json` 映射造型语法与线宽白名单，默认开启 `V26` 备注校验，先拦掉 `V17` 超字数、字体、对比度、占位符等问题）；
