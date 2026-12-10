@@ -459,12 +459,12 @@ function renderTableOnSlide(slide, pres, theme, grammar, tblSpec) {
         fontFace: FONT_MINOR,
         fontSize: 12,
         bold: true,
-        color: C.text1,
-        fill: { color: C.background2 },
+        color: resolveSchemeSlot(C, tblSpec.headerColor, C.accent3),
+        fill: { color: C.background1 },
         align: ci === 0 ? "left" : tblSpec.align?.[ci] || "right",
         valign: "middle",
         border: [
-          { type: "solid", color: C.text1, pt: 0.75 },
+          { type: "none" },
           { type: "none" },
           { type: "solid", color: C.text1, pt: 0.75 },
           { type: "none" },
@@ -489,14 +489,14 @@ function renderTableOnSlide(slide, pres, theme, grammar, tblSpec) {
           text: txt,
           options: {
             fontFace: FONT_MINOR,
-            fontSize: 13,
+            fontSize: tblSpec.bodyFontSize || 16,
             bold: isTotal || Boolean(cellObj.bold) || ci === 0,
             color,
             fill: { color: isTotal ? C.background2 : C.background1 },
             align: cellObj.align || (ci === 0 ? "left" : tblSpec.align?.[ci] || "right"),
             valign: "middle",
             border: [
-              { type: "none" },
+              isTotal ? { type: "solid", color: C.text1, pt: 0.75 } : { type: "none" },
               { type: "none" },
               { type: "solid", color: isLast ? C.text1 : C.accent4, pt: isLast ? 0.75 : 0.5 },
               { type: "none" },
@@ -684,8 +684,23 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
       });
     }
 
+    const includeNotes = spec.includeNotes !== false && spec.include_notes !== false;
     if (sc.notes) {
       addSlideNotes(slide, sc.notes);
+    } else if (includeNotes) {
+      const extractPlain = (val) => {
+        if (!val) return "";
+        if (typeof val === "string") return val.trim();
+        if (Array.isArray(val)) return val.map(extractPlain).filter(Boolean).join("").trim();
+        if (typeof val === "object" && typeof val.text === "string") return val.text.trim();
+        return "";
+      };
+      const phTitle = extractPlain(phs["PH_标题"] || phs["PH_主标题"] || phs["PH_章节标题"]);
+      const slideLabel = (phTitle || sc.title || sc.secTitle || layoutId).replace(/\s+/g, " ").slice(0, 40);
+      addSlideNotes(slide, {
+        script: `围绕本页核心主题「${slideLabel}」展开 1–2 句结论式汇报说明（示例占位，请替换为实际讲稿）。`,
+        editTip: "直接点击占位符修改文字；图表/表格可右键「编辑数据」更新数值；可在「设计 → 变体」一键换色换字。",
+      });
     }
   }
 

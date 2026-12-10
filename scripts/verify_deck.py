@@ -556,8 +556,16 @@ def verify(
                         ntarget = rel.get("Target", "").replace("../", "ppt/")
                         if ntarget in names:
                             nroot = etree.fromstring(z.read(ntarget))
-                            ntxt = "".join(t.text or "" for t in nroot.findall(f".//{A}t")).strip()
-                            if ntxt:
+                            body_chunks = []
+                            for nsp in nroot.findall(f".//{P}spTree/{P}sp"):
+                                nph = nsp.find(f".//{P}ph")
+                                ph_type = nph.get("type", "") if nph is not None else ""
+                                if ph_type == "sldNum":
+                                    continue
+                                txt_chunk = "".join(t.text or "" for t in nsp.findall(f".//{A}t")).strip()
+                                if txt_chunk:
+                                    body_chunks.append(txt_chunk)
+                            if body_chunks:
                                 has_notes_txt = True
             if has_notes_txt:
                 notes_count_slides += 1
@@ -962,35 +970,59 @@ def verify(
     failed = 0
     max_v = 26 if require_notes else 25
     checks_json = {}
+    pending_checks = []
     per_slide_issues = defaultdict(list)
     for i in range(1, max_v + 1):
         code = f"V{i:02d}"
         if code in ("V15", "V23", "V24"):
             print(f"  {code}: [VERIFY VIA VISUAL INSPECTION / test_theme_swap.py]")
             checks_json[code] = {"status": "MANUAL_OR_SWAP", "issues": []}
+            pending_checks.append(code)
             continue
         if code == "V08" and stage == "early":
             print(f"  {code}: [SKIPPED in early stage — run --stage final after rendering 1920x1080 PNGs]")
             checks_json[code] = {"status": "SKIPPED", "issues": []}
+            pending_checks.append(code)
             continue
         ok = len(issues[code]) == 0
         if not ok:
             failed += 1
-        checks_json[code] = {"status": "PASS" if ok else "FAIL", "issues": list(issues[code])}
+        entry = {"status": "PASS" if ok else "FAIL", "issues": list(issues[code])}
+        if code == "V25":
+            entry["scope_note"] = (
+                "Limited text blacklist pre-check only; does NOT guarantee absence of unlisted brands, "
+                "image logos, or data fictionality — manual compliance review still required."
+            )
+        checks_json[code] = entry
         for msg in issues[code]:
             m_slide = re.match(r"^(P\d{2})\b", msg)
             if m_slide:
                 per_slide_issues[m_slide.group(1)].append(f"[{code}] {msg}")
             else:
                 per_slide_issues["DECK"].append(f"[{code}] {msg}")
-        extra_note = " (automated overflow/collision pre-check; still confirm visually on 1920x1080 PNG)" if (code == "V14" and ok) else ""
+        extra_note = ""
+        if code == "V14" and ok:
+            extra_note = " (automated overflow/collision pre-check; still confirm visually on 1920x1080 PNG)"
+        elif code == "V25" and ok:
+            extra_note = " (limited text blacklist scan only; manual brand/logo/data compliance review still required)"
         print(f"  {code}: {'PASS' + extra_note if ok else f'FAIL ({len(issues[code])} issue(s))'}")
         for msg in issues[code][:8]:
             print(f"       - {msg}")
 
+    auto_checks_passed = failed == 0
+    all_gates_complete = auto_checks_passed and len(pending_checks) == 0
+    if pending_checks:
+        print(
+            f"\nNote: auto_checks_passed={auto_checks_passed}, all_gates_complete={all_gates_complete} "
+            f"(pending manual/skipped checks: {', '.join(pending_checks)})"
+        )
+
     if json_out:
         report = {
-            "passed": failed == 0,
+            "passed": auto_checks_passed,
+            "auto_checks_passed": auto_checks_passed,
+            "all_gates_complete": all_gates_complete,
+            "pending_checks": pending_checks,
             "failed_check_count": failed,
             "pptx_path": os.path.abspath(pptx_path),
             "preview_dir": os.path.abspath(preview_dir) if preview_dir else None,
@@ -1035,7 +1067,8 @@ def main():
     parser.add_argument("preview_dir", nargs="?", default=None, help="1920x1080 PNG directory (required in final stage)")
     parser.add_argument("--stage", choices=["early", "final"], default="final", help="early=XML-only fast gate; final=full XML+PNG gate")
     parser.add_argument("--require-disclaimer", action="store_true", help="Require bottom-right disclaimer on all slides")
-    parser.add_argument("--require-notes", action="store_true", help="Require native Speaker Notes on every slide (V26)")
+    parser.add_argument("--require-notes", dest="require_notes", action="store_true", default=True, help="Require native Speaker Notes on every slide (V26, enabled by default)")
+    parser.add_argument("--no-require-notes", dest="require_notes", action="store_false", help="Disable V26 native Speaker Notes check")
     parser.add_argument("--expected-layouts-json", help="Optional JSON list of expected layout names per slide")
     parser.add_argument(
         "--grammar",

@@ -50,7 +50,28 @@ def save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def render_copyright_text(cfg: dict) -> str:
+def pptx_contains_tabler_icons(pptx_path: str) -> bool:
+    """Detect whether a compiled PPTX embeds ICON_* shapes on slides, layouts, or masters."""
+    import zipfile
+
+    p = Path(pptx_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"PPTX not found: {pptx_path}")
+    prefixes = (
+        "ppt/slides/slide",
+        "ppt/slideLayouts/slideLayout",
+        "ppt/slideMasters/slideMaster",
+    )
+    with zipfile.ZipFile(p, "r") as zf:
+        for name in zf.namelist():
+            if name.endswith(".xml") and any(name.startswith(pref) for pref in prefixes):
+                data = zf.read(name).decode("utf-8", errors="ignore")
+                if 'name="ICON_' in data:
+                    return True
+    return False
+
+
+def render_copyright_text(cfg: dict, include_third_party_icons: bool = False) -> str:
     author = cfg.get("author_or_shop", "[作者名/店铺名]").strip() or "[作者名/店铺名]"
     year = cfg.get("copyright_year", "20XX").strip() or "20XX"
     allow_client = bool(cfg.get("allow_client_delivery", False))
@@ -80,10 +101,19 @@ def render_copyright_text(cfg: dict) -> str:
         "",
         "4. 示例数据说明",
         "模板中的所有数据和公司名称均为虚构示例，不构成任何经营建议，使用前请替换为真实数据。",
-        "",
-        "5. 第三方开源素材许可声明",
-        render_third_party_notices_text().strip(),
     ]
+    if include_third_party_icons:
+        lines.extend([
+            "",
+            "5. 第三方开源素材许可声明",
+            render_third_party_notices_text().strip(),
+        ])
+    else:
+        lines.extend([
+            "",
+            "5. 配套字体说明",
+            "推荐配套字体：思源宋体 CN / 思源黑体 CN（Adobe 官方静态版，SIL Open Font License 1.1 可商用，未内嵌于 PPTX，请按需从官方仓库安装）。",
+        ])
     return "\n".join(lines) + "\n"
 
 
@@ -195,12 +225,20 @@ def cmd_render_copyright(args) -> int:
     if not cp.get("configured"):
         print("Error: copyright settings not configured yet. Run set-copyright first.", file=sys.stderr)
         return 1
-    text = render_copyright_text(cp)
+    if args.pptx:
+        try:
+            include_icons = pptx_contains_tabler_icons(args.pptx)
+        except FileNotFoundError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+    else:
+        include_icons = bool(args.with_icons)
+    text = render_copyright_text(cp, include_third_party_icons=include_icons)
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(text, encoding="utf-8")
-        print(f"Rendered copyright notice to {out_path}")
+        print(f"Rendered copyright notice (with_icons={include_icons}) to {out_path}")
     else:
         print(text, end="")
     return 0
@@ -266,6 +304,9 @@ def main() -> int:
 
     p_ren = sub.add_parser("render-copyright", help="Render formatted copyright notice from saved profile")
     p_ren.add_argument("--out", help="Optional output file path")
+    p_ren.add_argument("--pptx", help="Optional compiled PPTX path to auto-detect whether Tabler ICON_* shapes are embedded")
+    p_ren.add_argument("--with-icons", dest="with_icons", action="store_true", default=False, help="Include Tabler Icons MIT third-party notice")
+    p_ren.add_argument("--no-icons", dest="with_icons", action="store_false", help="Omit Tabler Icons MIT notice (default unless --pptx detects ICON_ shapes)")
 
     p_tpn = sub.add_parser("render-third-party-notices", help="Render mandatory verbatim Tabler Icons MIT notice for delivery packs")
     p_tpn.add_argument("--out", help="Optional output file path (e.g. 开源许可与第三方声明.txt)")

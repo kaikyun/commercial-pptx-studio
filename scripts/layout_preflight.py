@@ -427,6 +427,8 @@ def preflight_pptx(pptx_path, safety_margin=0.06):
                         tcPr = tc.find(f"{A}tcPr")
                         mar_l = int(tcPr.get("marL", "73152")) / EMU_PER_IN if (tcPr is not None and tcPr.get("marL")) else 0.08
                         mar_r = int(tcPr.get("marR", "73152")) / EMU_PER_IN if (tcPr is not None and tcPr.get("marR")) else 0.08
+                        mar_t = int(tcPr.get("marT", "54864")) / EMU_PER_IN if (tcPr is not None and tcPr.get("marT")) else 0.06
+                        mar_b = int(tcPr.get("marB", "54864")) / EMU_PER_IN if (tcPr is not None and tcPr.get("marB")) else 0.06
                         raw_cell_w_pt = max(14.0, (col_w_in - mar_l - mar_r) * 72.0)
                         safe_cell_w_pt = raw_cell_w_pt * (1.0 - safety_margin)
 
@@ -434,10 +436,13 @@ def preflight_pptx(pptx_path, safety_margin=0.06):
                             runs_data = extract_para_runs(p_el, minor_font, 12.0, r_idx == 0, major_font, minor_font)
                             if not runs_data:
                                 continue
+                            max_font_pt = max(r[2] for r in runs_data)
                             toks = tokenize_runs(runs_data, metrics)
                             raw_w = simulate_wrap(toks, raw_cell_w_pt)
                             safe_w = simulate_wrap(toks, safe_cell_w_pt)
-                            if len(raw_w) >= 2 and (row_h_in < 0.72 or raw_w[-1][2] <= 2.45):
+                            est_h_in = (len(raw_w) * max_font_pt * 1.18) / 72.0 + mar_t + mar_b
+                            est_safe_h_in = (len(safe_w) * max_font_pt * 1.18) / 72.0 + mar_t + mar_b
+                            if len(raw_w) >= 2 and (est_h_in > row_h_in or row_h_in < 0.72 or raw_w[-1][2] <= 2.45):
                                 warnings.append({
                                     "slide": f"P{pnum:02d}",
                                     "severity": "HIGH",
@@ -446,12 +451,14 @@ def preflight_pptx(pptx_path, safety_margin=0.06):
                                     "lines": len(raw_w),
                                     "text": cell_txt,
                                     "last_line": raw_w[-1][0],
+                                    "est_height_in": round(est_h_in, 2),
+                                    "row_height_in": round(row_h_in, 2),
                                     "detail": (
                                         f"P{pnum:02d} 表格第{r_idx+1}行第{c_cursor}列实际净宽下折成{len(raw_w)}行"
-                                        f"（末行 '{raw_w[-1][0]}'，原文 '{cell_txt}'），建议精简或放宽列宽"
+                                        f"（估算需高 {est_h_in:.2f}in vs 行高 {row_h_in:.2f}in，末行 '{raw_w[-1][0]}'，原文 '{cell_txt}'），建议精简或放宽列宽/行高"
                                     ),
                                 })
-                            elif len(raw_w) == 1 and len(safe_w) >= 2 and row_h_in < 0.72:
+                            elif len(raw_w) == 1 and len(safe_w) >= 2 and (est_safe_h_in > row_h_in or row_h_in < 0.72):
                                 util_pct = round(raw_w[0][1] / raw_cell_w_pt * 100.0, 1)
                                 warnings.append({
                                     "slide": f"P{pnum:02d}",

@@ -19,6 +19,7 @@ Usage:
 
 import argparse
 import csv
+import json
 import os
 import re
 import shutil
@@ -58,14 +59,19 @@ def parse_text(path):
 
 def parse_csv(path, max_rows=200):
     rows = []
+    truncated = False
     with open(path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
         reader = csv.reader(f)
         for idx, row in enumerate(reader):
             if idx >= max_rows:
+                truncated = True
                 break
             if any(c.strip() for c in row):
                 rows.append(row)
-    return _md_table(rows)
+    md = _md_table(rows)
+    if truncated:
+        md += f"\n\n> [已截断：CSV 行数超过上限 {max_rows} 行]"
+    return md, (f"CSV exceeded max_rows={max_rows}" if truncated else None)
 
 
 def parse_docx(path):
@@ -120,6 +126,7 @@ def _col_letters_to_idx(ref):
 
 def parse_xlsx(path, max_rows_per_sheet=150):
     sections = []
+    trunc_notes = []
     with zipfile.ZipFile(path, "r") as z:
         names = z.namelist()
         shared = []
@@ -141,8 +148,10 @@ def parse_xlsx(path, max_rows_per_sheet=150):
         for sh in sheets:
             sh_root = etree.fromstring(z.read(sh))
             rows = []
+            sh_truncated = False
             for r_idx, row_el in enumerate(sh_root.findall(f".//{S}sheetData/{S}row")):
                 if r_idx >= max_rows_per_sheet:
+                    sh_truncated = True
                     break
                 cells = {}
                 max_c = 0
@@ -165,8 +174,12 @@ def parse_xlsx(path, max_rows_per_sheet=150):
                     rows.append(row_vals)
             if rows:
                 sname = sheet_names.get(sh, os.path.basename(sh))
-                sections.append(f"### 工作表：{sname}\n\n{_md_table(rows)}")
-    return "\n\n".join(sections)
+                sec = f"### 工作表：{sname}\n\n{_md_table(rows)}"
+                if sh_truncated:
+                    sec += f"\n\n> [已截断：工作表「{sname}」行数超过上限 {max_rows_per_sheet} 行]"
+                    trunc_notes.append(f"sheet '{sname}' exceeded max_rows_per_sheet={max_rows_per_sheet}")
+                sections.append(sec)
+    return "\n\n".join(sections), trunc_notes
 
 
 def parse_pptx(path):
@@ -180,7 +193,11 @@ def parse_pptx(path):
         for idx, sf in enumerate(slide_files, 1):
             sroot = etree.fromstring(z.read(sf))
             parts = [f"### Slide {idx}"]
+            skip_ph_types = {"sldNum", "dt", "ftr", "hdr"}
             for sp in sroot.findall(f".//{P}spTree/{P}sp"):
+                ph = sp.find(f".//{P}ph")
+                if ph is not None and (ph.get("type") or "") in skip_ph_types:
+                    continue
                 paras = []
                 for p in sp.findall(f".//{A}p"):
                     line = "".join(t.text or "" for t in p.findall(f".//{A}t")).strip()
@@ -194,7 +211,7 @@ def parse_pptx(path):
                     rows.append(["".join(t.text or "" for t in tc.findall(f".//{A}t")).strip() for tc in tr.findall(f"{A}tc")])
                 if rows:
                     parts.append(_md_table(rows))
-            # Check notesSlide via slide rels
+            # Check notesSlide via slide rels (filter out sldNum/dt/ftr/hdr placeholders)
             rel_path = sf.replace("ppt/slides/", "ppt/slides/_rels/") + ".rels"
             if rel_path in names:
                 rroot = etree.fromstring(z.read(rel_path))
@@ -203,11 +220,16 @@ def parse_pptx(path):
                         ntarget = rel.get("Target", "").replace("../", "ppt/")
                         if ntarget in names:
                             nroot = etree.fromstring(z.read(ntarget))
-                            ntxt = "\n".join(
-                                "".join(t.text or "" for t in p.findall(f".//{A}t")).strip()
-                                for p in nroot.findall(f".//{A}p")
-                                if "".join(t.text or "" for t in p.findall(f".//{A}t")).strip()
-                            )
+                            nparas = []
+                            for nsp in nroot.findall(f".//{P}spTree/{P}sp"):
+                                nph = nsp.find(f".//{P}ph")
+                                if nph is not None and (nph.get("type") or "") in skip_ph_types:
+                                    continue
+                                for p in nsp.findall(f".//{A}p"):
+                                    line = "".join(t.text or "" for t in p.findall(f".//{A}t")).strip()
+                                    if line:
+                                        nparas.append(line)
+                            ntxt = "\n".join(nparas)
                             if ntxt:
                                 parts.append(f"> 演讲者备注：{ntxt}")
             slides_out.append("\n\n".join(parts))
@@ -227,17 +249,18 @@ def parse_pdf(path):
 def ingest_file(path):
     ext = os.path.splitext(path)[1].lower()
     if ext in (".md", ".txt"):
-        return parse_text(path)
+        return parse_text(path), []
     if ext == ".csv":
-        return parse_csv(path)
+        md, note = parse_csv(path)
+        return md, ([note] if note else [])
     if ext == ".docx":
-        return parse_docx(path)
+        return parse_docx(path), []
     if ext == ".xlsx":
         return parse_xlsx(path)
     if ext == ".pptx":
-        return parse_pptx(path)
+        return parse_pptx(path), []
     if ext == ".pdf":
-        return parse_pdf(path)
+        return parse_pdf(path), []
     raise ValueError(f"Unsupported file type: {ext}")
 
 
@@ -261,6 +284,12 @@ def main():
     parser.add_argument("input_path", help="Source file or directory")
     parser.add_argument("--out", help="Output Markdown path (prints to stdout if omitted)")
     parser.add_argument("--max-chars", type=int, default=60000, help="Truncate combined output beyond N characters")
+    parser.add_argument("--status-json", help="Optional path to write machine-readable ingestion status JSON")
+    parser.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="Exit 0 even when truncation or parse failures occur (default: exit non-zero to prevent silent partial briefs)",
+    )
     args = parser.parse_args()
 
     targets = collect_targets(args.input_path)
@@ -275,17 +304,27 @@ def main():
         f"- **已解析文件数**：{len(targets)}",
         "",
     ]
+    failed_files = []
+    truncated_items = []
     for path in targets:
         rel = os.path.basename(path)
         try:
-            content = ingest_file(path)
+            content, truncs = ingest_file(path)
+            for t in truncs:
+                truncated_items.append({"file": rel, "reason": t})
         except Exception as exc:
             content = f"> [解析失败] `{rel}`：{exc}"
+            failed_files.append({"file": rel, "error": str(exc)})
         sections.append(f"## 来源文件：{rel}\n\n{content}\n")
 
     full_md = "\n".join(sections).strip() + "\n"
-    if len(full_md) > args.max_chars:
-        full_md = full_md[: args.max_chars] + f"\n\n> [已截断：原文共 {len(full_md)} 字符，超出 `--max-chars {args.max_chars}` 上限]\n"
+    orig_len = len(full_md)
+    if orig_len > args.max_chars:
+        truncated_items.append({
+            "file": "__combined__",
+            "reason": f"combined output {orig_len} chars exceeded --max-chars {args.max_chars}",
+        })
+        full_md = full_md[: args.max_chars] + f"\n\n> [已截断：原文共 {orig_len} 字符，超出 `--max-chars {args.max_chars}` 上限]\n"
 
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -294,6 +333,38 @@ def main():
         print(f"Ingested {len(targets)} file(s) -> {args.out} ({len(full_md)} chars)")
     else:
         print(full_md)
+
+    status = {
+        "complete": len(failed_files) == 0 and len(truncated_items) == 0,
+        "total_files": len(targets),
+        "failed_files": failed_files,
+        "truncated_items": truncated_items,
+        "output_chars": len(full_md),
+        "original_chars": orig_len,
+    }
+    if args.status_json:
+        os.makedirs(os.path.dirname(os.path.abspath(args.status_json)), exist_ok=True)
+        with open(args.status_json, "w", encoding="utf-8") as sf:
+            json.dump(status, sf, ensure_ascii=False, indent=2)
+
+    if failed_files:
+        print(
+            f"ERROR: {len(failed_files)} file(s) failed to parse: "
+            + ", ".join(f["file"] for f in failed_files),
+            file=sys.stderr,
+        )
+    if truncated_items:
+        print(
+            f"WARNING: {len(truncated_items)} truncation(s) occurred: "
+            + "; ".join(f"{t['file']} ({t['reason']})" for t in truncated_items),
+            file=sys.stderr,
+        )
+
+    if not args.allow_partial:
+        if failed_files:
+            sys.exit(2)
+        if truncated_items:
+            sys.exit(3)
 
 
 if __name__ == "__main__":

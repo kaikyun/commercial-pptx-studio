@@ -71,12 +71,28 @@ def build_target_name(src_base, skin_label):
     return f"{src_base}_{skin_label}.pptx"
 
 
-def apply_skins(src_pptx, out_dir, skins_dict):
+def apply_skins(src_pptx, out_dir, skins_dict, overwrite=False):
     os.makedirs(out_dir, exist_ok=True)
     src_base = os.path.basename(src_pptx).replace(".pptx", "")
+    # Pre-check all target paths before writing anything so partial runs or self-truncation cannot occur.
+    src_real = os.path.realpath(src_pptx)
+    planned = []
     for label, cfg in skins_dict.items():
         target_name = build_target_name(src_base, label)
         out_path = os.path.join(out_dir, target_name)
+        if os.path.realpath(out_path) == src_real:
+            raise FileExistsError(
+                f"Refusing to overwrite source PPTX in place: {out_path} "
+                f"(choose a different out_dir or skin label)"
+            )
+        if os.path.exists(out_path) and not overwrite:
+            raise FileExistsError(
+                f"Refusing to overwrite existing skin file: {out_path} "
+                f"(bump source version or pass --overwrite explicitly)"
+            )
+        planned.append((label, cfg, target_name, out_path))
+
+    for label, cfg, target_name, out_path in planned:
         with zipfile.ZipFile(src_pptx, "r") as zin, zipfile.ZipFile(
             out_path, "w", zipfile.ZIP_DEFLATED
         ) as zout:
@@ -109,16 +125,34 @@ def main():
     parser.add_argument("out_dir", help="Output directory")
     parser.add_argument("--skins-json", help="Optional JSON file defining custom skins")
     parser.add_argument("--skins", help="Comma-separated skin names to generate (default: 冷灰钴蓝,深翠暖铜)")
+    parser.add_argument("--overwrite", action="store_true", help="Allow overwriting existing output files (disabled by default to protect version history)")
     args = parser.parse_args()
 
     pool = json.load(open(args.skins_json, encoding="utf-8")) if args.skins_json else DEFAULT_SKINS
     if args.skins:
-        selected = {k.strip(): pool[k.strip()] for k in args.skins.split(",") if k.strip() in pool}
+        requested = [k.strip() for k in args.skins.split(",") if k.strip()]
+        unknown = [k for k in requested if k not in pool]
+        if unknown:
+            print(
+                f"Error: unknown skin name(s): {', '.join(unknown)}. Available: {', '.join(pool.keys())}",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        selected = {k: pool[k] for k in requested}
     elif args.skins_json:
         selected = pool
     else:
         selected = {k: pool[k] for k in ("冷灰钴蓝", "深翠暖铜")}
-    apply_skins(args.src_pptx, args.out_dir, selected)
+
+    if not selected:
+        print("Error: no skins selected to generate.", file=sys.stderr)
+        sys.exit(2)
+
+    try:
+        apply_skins(args.src_pptx, args.out_dir, selected, overwrite=args.overwrite)
+    except FileExistsError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
