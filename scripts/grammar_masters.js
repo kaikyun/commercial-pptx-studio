@@ -32,6 +32,7 @@ function defineGrammarMasters(pres, C, opts) {
     LAYOUTS,
     grammar,
     resolvedTheme,
+    coverTone,
     footerText,
     coverBrow,
     showDisclaimer,
@@ -39,7 +40,7 @@ function defineGrammarMasters(pres, C, opts) {
     tocRows,
   } = opts;
 
-  const pol = resolvePolaritySlots(C, resolvedTheme);
+  const pol = resolvePolaritySlots(C, resolvedTheme, coverTone);
   const isBento = grammar === "keynote_bento";
   const isBrutal = grammar === "brutalist_poster";
   const isHud = grammar === "tech_hud";
@@ -249,13 +250,13 @@ function defineGrammarMasters(pres, C, opts) {
   if (isBento) {
     l01Objs.push(
       ...card("封面主卡", 0.58, 0.56, 7.9, 6.18, {
-        fillSlot: pol.isDark ? C.background2 : C.text2,
-        borderSlot: C.accent4,
+        fillSlot: pol.heroCardBg,
+        borderSlot: pol.hairline,
         rectRadius: 0.16,
       }),
       ...card("封面右卡", 8.76, 0.56, 4.0, 6.18, {
-        fillSlot: pol.isDark ? C.background2 : C.accent1,
-        borderSlot: C.accent4,
+        fillSlot: pol.heroSideCardBg,
+        borderSlot: pol.hairline,
         rectRadius: 0.16,
       }),
       bentoAccentBarMasterObj(C, {
@@ -267,6 +268,18 @@ function defineGrammarMasters(pres, C, opts) {
         fillSlot: C.accent2,
       })
     );
+    if (pol.coverTone === "light") {
+      l01Objs.push({
+        line: {
+          objectName: "DECO_封面右卡分割线",
+          x: 9.18,
+          y: 4.92,
+          w: 3.16,
+          h: 0,
+          line: { color: pol.hairline, width: 0.75 },
+        },
+      });
+    }
   } else if (isBrutal) {
     l01Objs.push(
       brutalistColorBandMasterObj(C, {
@@ -1164,8 +1177,8 @@ function defineGrammarMasters(pres, C, opts) {
   if (isBento) {
     l10Objs.push(
       ...card("封底主卡", 0.58, 0.56, 12.17, 6.18, {
-        fillSlot: pol.isDark ? C.background2 : C.text2,
-        borderSlot: C.accent4,
+        fillSlot: pol.heroCardBg,
+        borderSlot: pol.hairline,
         rectRadius: 0.16,
       }),
       bentoAccentBarMasterObj(C, {

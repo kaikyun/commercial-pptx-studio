@@ -533,6 +533,8 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
   const meta = spec.meta || {};
   const deckOpts = spec.options || {};
 
+  const coverTone = cliOpts.coverToneOverride || meta.coverTone || deckOpts.coverTone || style.cover_tone;
+
   let pres, C, theme, grammar;
   if (isArt) {
     const res = createArtPresentation({
@@ -559,11 +561,12 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
       styleId: style.style_id,
       grammar: cliOpts.grammarOverride || spec.grammar || style.grammar,
       theme: style,
+      coverTone,
     });
     ({ pres, C, theme, grammar } = res);
   }
 
-  const pol = resolvePolaritySlots(C, theme);
+  const pol = resolvePolaritySlots(C, theme, coverTone);
   const chartCounter = { idx: 0, specs: {} };
 
   for (let i = 0; i < (spec.slides || []).length; i++) {
@@ -760,6 +763,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === "--style") opts.styleOverride = argv[++i];
     else if (a === "--grammar") opts.grammarOverride = argv[++i];
+    else if (a === "--cover-tone") opts.coverToneOverride = argv[++i];
     else if (a === "--out" || a === "-o") opts.outOverride = argv[++i];
     else if (a === "--polish") opts.polish = true;
     else if (a === "--no-bento-effects") opts.noBentoEffects = true;

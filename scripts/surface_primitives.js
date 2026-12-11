@@ -44,12 +44,14 @@ function isDarkHex(hex6) {
 /**
  * Polarity-invariant semantic color slot resolver for Hero (Cover / Section / End) and Content slides.
  *
- * - On light themes (lt1 is bright, dk2 is deep dark): Hero uses dark bg=text2 (dk2) with inverted
- *   bright ink=background1 (lt1) and light muted=accent4.
  * - On dark themes (lt1 is already dark, dk1 is bright off-white): Hero keeps bg=background1 (lt1)
  *   with bright ink=text1 (dk1) and muted=accent3, eliminating dark-on-dark inversion bugs.
+ * - On light themes with coverTone === "light" (e.g. S05-L Apple Light Bento, S03 Zen, S12 Clinical):
+ *   Hero stays cohesive light (bg=background1 lt1, card=background2 lt2, ink=text1 dk1, muted=accent3).
+ * - On light themes with default coverTone === "hero" (e.g. Klein Blue, Consulting, Magazine):
+ *   Hero uses brand-dark book-cover contrast (bg=text2 dk2, ink=background1 lt1, muted=accent4).
  */
-function resolvePolaritySlots(C, themeOrPolarity) {
+function resolvePolaritySlots(C, themeOrPolarity, coverToneOverride) {
   const isDark =
     typeof themeOrPolarity === "string"
       ? themeOrPolarity === "dark"
@@ -60,6 +62,7 @@ function resolvePolaritySlots(C, themeOrPolarity) {
   if (isDark) {
     return {
       isDark: true,
+      coverTone: "dark",
       pageBg: C.background1,
       cardBg: C.background2,
       ink: C.text1,
@@ -67,6 +70,7 @@ function resolvePolaritySlots(C, themeOrPolarity) {
       hairline: C.accent4,
       heroBg: C.background1,
       heroCardBg: C.background2,
+      heroSideCardBg: C.background2,
       heroInk: C.text1,
       heroMuted: C.accent3,
       heroDivider: C.accent4,
@@ -74,8 +78,32 @@ function resolvePolaritySlots(C, themeOrPolarity) {
       brutalShadow: C.accent1,
     };
   }
+  const coverTone =
+    coverToneOverride ||
+    (themeOrPolarity && typeof themeOrPolarity === "object" && themeOrPolarity.cover_tone) ||
+    "hero";
+  if (coverTone === "light") {
+    return {
+      isDark: false,
+      coverTone: "light",
+      pageBg: C.background1,
+      cardBg: C.background2,
+      ink: C.text1,
+      muted: C.accent3,
+      hairline: C.accent4,
+      heroBg: C.background1,
+      heroCardBg: C.background2,
+      heroSideCardBg: C.background2,
+      heroInk: C.text1,
+      heroMuted: C.accent3,
+      heroDivider: C.accent4,
+      brutalBorder: C.text1,
+      brutalShadow: C.text1,
+    };
+  }
   return {
     isDark: false,
+    coverTone: "hero",
     pageBg: C.background1,
     cardBg: C.background2,
     ink: C.text1,
@@ -83,6 +111,7 @@ function resolvePolaritySlots(C, themeOrPolarity) {
     hairline: C.accent4,
     heroBg: C.text2,
     heroCardBg: C.text2,
+    heroSideCardBg: C.accent1,
     heroInk: C.background1,
     heroMuted: C.accent4,
     heroDivider: C.accent4,

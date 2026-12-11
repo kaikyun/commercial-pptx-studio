@@ -155,12 +155,14 @@ function createGridPresentation(opts = {}) {
     styleId,
     grammar,
     theme,
+    coverTone,
     headFontFace,
     bodyFontFace,
   } = opts;
 
   const resolvedTheme = theme || (styleId ? getStyleById(styleId) : PRESET_THEMES.GalleryColdCobalt);
   const resolvedGrammar = grammar || resolvedTheme.grammar || "swiss_editorial";
+  const resolvedCoverTone = coverTone || resolvedTheme.cover_tone;
   const majorFont = headFontFace || resolvedTheme.headFontFace || "Source Han Serif CN";
   const minorFont = bodyFontFace || resolvedTheme.bodyFontFace || "Source Han Sans CN";
   const clampedTocRows = Math.max(2, Math.min(5, Number(tocRows) || 3));
@@ -178,7 +180,7 @@ function createGridPresentation(opts = {}) {
   };
 
   const C = pres.SchemeColor;
-  const pol = resolvePolaritySlots(C, resolvedTheme);
+  const pol = resolvePolaritySlots(C, resolvedTheme, resolvedCoverTone);
 
   // Route non-Swiss commercial surface grammars to dedicated multi-grammar master builder
   if (resolvedGrammar !== "swiss_editorial") {
@@ -186,6 +188,7 @@ function createGridPresentation(opts = {}) {
       LAYOUTS,
       grammar: resolvedGrammar,
       resolvedTheme,
+      coverTone: resolvedCoverTone,
       footerText,
       coverBrow,
       showDisclaimer,
