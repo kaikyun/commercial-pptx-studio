@@ -1557,7 +1557,12 @@ def polish_pptx(
                                     ln.clear()
                                 etree.SubElement(ln, f"{A}noFill")
 
-                        if sp_name in ("PH_KPI标签_Q1", "PH_正文_Q1"):
+                        cur_layout_name = layout_titles.get(name) or layout_titles.get(slide_to_layout.get(name, ""), "")
+                        if (
+                            sp_name in ("PH_KPI标签_Q1", "PH_正文_Q1")
+                            and cur_layout_name == "L07_四象限归因"
+                            and not bento_effects
+                        ):
                             bpr = sp.find(f".//{A}bodyPr")
                             if bpr is not None:
                                 bpr.set("lIns", "109728")
