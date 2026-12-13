@@ -34,6 +34,8 @@ const {
   drawWaterfallBridge,
   drawMatrix2x2,
   drawPyramidModel,
+  drawGanttTimeline,
+  drawNineBoxGrid,
   addIcon,
 } = require("./master_grid_lib.js");
 const {
@@ -47,6 +49,7 @@ const {
   getStyleById,
   resolvePolaritySlots,
   drawBentoCardOnSlide,
+  drawPastelCardOnSlide,
   drawCapsuleBadgeOnSlide,
   drawProgressBarOnSlide,
   drawBrutalistCardOnSlide,
@@ -63,6 +66,8 @@ const DIAGRAM_HANDLERS = {
   waterfall: drawWaterfallBridge,
   matrix_2x2: drawMatrix2x2,
   pyramid: drawPyramidModel,
+  gantt: drawGanttTimeline,
+  nine_box: drawNineBoxGrid,
 };
 
 function resolveSchemeSlot(C, slotName, fallback) {
@@ -204,6 +209,7 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
     name: s.name,
     labels: s.labels,
     values: s.values,
+    ...(Array.isArray(s.sizes) ? { sizes: s.sizes } : {}),
   }));
 
   const paletteSlots = chartSpec.colorSlots || ["accent1", "accent2", "accent4", "accent3"];
@@ -430,6 +436,122 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
         }
       );
     }
+  } else if (kind === "radar") {
+    const radarSlots = chartSpec.colorSlots || ["accent1", "accent2", "accent5", "accent3"];
+    const radarColors = radarSlots.slice(0, Math.max(1, series.length)).map((s) => resolveColorHex(theme, s, "accent1"));
+    slide.addChart(pres.ChartType.radar, series, {
+      ...baseOpts,
+      chartColors: radarColors,
+      radarStyle: chartSpec.radarStyle || "marker",
+      lineSize: 2.0,
+      lineDataSymbol: "circle",
+      lineDataSymbolSize: 6,
+      showValue: chartSpec.showValue !== undefined ? chartSpec.showValue : false,
+      showLegend: chartSpec.showLegend !== undefined ? chartSpec.showLegend : series.length > 1,
+      legendPos: chartSpec.legendPos || "t",
+    });
+    autoPolishSpec = {
+      kind: "radar",
+      series_colors: radarSlots.slice(0, Math.max(1, series.length)),
+      filled: (chartSpec.radarStyle || "marker") === "filled",
+    };
+  } else if (kind === "scatter") {
+    if (!Array.isArray(chartSpec.xValues) || chartSpec.xValues.length === 0) {
+      throw new Error("Chart type 'scatter' requires a non-empty numeric 'xValues' array.");
+    }
+    chartSpec.xValues.forEach((v, xi) => {
+      if (v === null || v === "" || !Number.isFinite(Number(v))) {
+        throw new Error(`Chart type 'scatter' has invalid xValues[${xi}]=${JSON.stringify(v)}; expected a finite number.`);
+      }
+    });
+    if (!series.length) {
+      throw new Error("Chart type 'scatter' requires at least one Y data series.");
+    }
+    series.forEach((s, si) => {
+      if (!Array.isArray(s.values) || s.values.length !== chartSpec.xValues.length) {
+        throw new Error(
+          `Chart type 'scatter' series[${si}] ('${s.name || ""}') values length (${s.values?.length ?? 0}) must match xValues length (${chartSpec.xValues.length}).`
+        );
+      }
+      s.values.forEach((v, vi) => {
+        if (v === null || v === "" || !Number.isFinite(Number(v))) {
+          throw new Error(`Chart type 'scatter' series[${si}] values[${vi}]=${JSON.stringify(v)} is not a finite number.`);
+        }
+      });
+    });
+    const scatterData = [{ name: chartSpec.xAxisName || "X-Axis", values: chartSpec.xValues }, ...series];
+    const yCount = series.length;
+    const scatterSlots = chartSpec.colorSlots || ["accent1", "accent2", "accent5", "accent3"];
+    const scatterColors = scatterSlots.slice(0, yCount).map((s) => resolveColorHex(theme, s, "accent1"));
+    slide.addChart(pres.ChartType.scatter, scatterData, {
+      ...baseOpts,
+      chartColors: scatterColors,
+      lineSize: chartSpec.showLine ? 1.5 : 0,
+      lineDataSymbol: "circle",
+      lineDataSymbolSize: chartSpec.markerSize || 9,
+      showValue: chartSpec.showValue !== undefined ? chartSpec.showValue : false,
+      showLegend: chartSpec.showLegend !== undefined ? chartSpec.showLegend : yCount > 1,
+      legendPos: chartSpec.legendPos || "t",
+    });
+    autoPolishSpec = {
+      kind: "scatter",
+      series_colors: scatterSlots.slice(0, yCount),
+      show_line: Boolean(chartSpec.showLine),
+      x_gridlines: Boolean(chartSpec.xGridLines),
+    };
+  } else if (kind === "bubble") {
+    if (!Array.isArray(chartSpec.xValues) || chartSpec.xValues.length === 0) {
+      throw new Error("Chart type 'bubble' requires a non-empty numeric 'xValues' array.");
+    }
+    chartSpec.xValues.forEach((v, xi) => {
+      if (v === null || v === "" || !Number.isFinite(Number(v))) {
+        throw new Error(`Chart type 'bubble' has invalid xValues[${xi}]=${JSON.stringify(v)}; expected a finite number.`);
+      }
+    });
+    if (!series.length) {
+      throw new Error("Chart type 'bubble' requires at least one bubble data series.");
+    }
+    series.forEach((s, si) => {
+      if (!Array.isArray(s.values) || s.values.length !== chartSpec.xValues.length) {
+        throw new Error(
+          `Chart type 'bubble' series[${si}] ('${s.name || ""}') values length (${s.values?.length ?? 0}) must match xValues length (${chartSpec.xValues.length}).`
+        );
+      }
+      s.values.forEach((v, vi) => {
+        if (v === null || v === "" || !Number.isFinite(Number(v))) {
+          throw new Error(`Chart type 'bubble' series[${si}] values[${vi}]=${JSON.stringify(v)} is not a finite number.`);
+        }
+      });
+      if (!Array.isArray(s.sizes) || s.sizes.length !== chartSpec.xValues.length) {
+        throw new Error(
+          `Chart type 'bubble' series[${si}] ('${s.name || ""}') requires a 'sizes' array with length ${chartSpec.xValues.length} (got ${s.sizes?.length ?? "missing"}).`
+        );
+      }
+      s.sizes.forEach((sv, svi) => {
+        const num = Number(sv);
+        if (sv === null || sv === "" || !Number.isFinite(num) || num <= 0) {
+          throw new Error(
+            `Chart type 'bubble' series[${si}] ('${s.name || ""}') sizes[${svi}]=${JSON.stringify(sv)} must be a finite positive number (> 0).`
+          );
+        }
+      });
+    });
+    const bubbleData = [{ name: chartSpec.xAxisName || "X-Axis", values: chartSpec.xValues }, ...series];
+    const yCount = series.length;
+    const bubbleSlots = chartSpec.colorSlots || ["accent1", "accent2", "accent5", "accent3"];
+    const bubbleColors = bubbleSlots.slice(0, yCount).map((s) => resolveColorHex(theme, s, "accent1"));
+    slide.addChart(pres.ChartType.bubble, bubbleData, {
+      ...baseOpts,
+      chartColors: bubbleColors,
+      showValue: chartSpec.showValue !== undefined ? chartSpec.showValue : false,
+      showLegend: chartSpec.showLegend !== undefined ? chartSpec.showLegend : yCount > 1,
+      legendPos: chartSpec.legendPos || "t",
+    });
+    autoPolishSpec = {
+      kind: "bubble",
+      series_colors: bubbleSlots.slice(0, yCount),
+      x_gridlines: Boolean(chartSpec.xGridLines),
+    };
   } else {
     throw new Error(`Unsupported chart type '${kind}' in compile_deck.js.`);
   }
@@ -663,6 +785,16 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
             fillSlot: resolveSchemeSlot(C, ex.fillSlot, C.background2),
             borderSlot: resolveSchemeSlot(C, ex.borderSlot, C.accent4),
           });
+        } else if (ex.kind === "pastel_card") {
+          drawPastelCardOnSlide(slide, pres, {
+            name: ex.name || `DECO_PASTEL_附加卡_${idx + 1}`,
+            x: ex.x,
+            y: ex.y,
+            w: ex.w,
+            h: ex.h,
+            fillSlot: resolveSchemeSlot(C, ex.fillSlot, C.background2),
+            borderSlot: resolveSchemeSlot(C, ex.borderSlot, C.accent4),
+          });
         } else if (ex.kind === "brutalist_card") {
           drawBrutalistCardOnSlide(slide, pres, {
             namePrefix: ex.name || `附加框_${idx + 1}`,
@@ -684,6 +816,49 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
             objectName: ex.name || `ART_作品图_${idx + 1}`,
           });
         }
+      });
+    }
+
+    // Optional Layer-2 textless cute illustration / mascot sticker overlay (100% movable/replaceable <p:pic>)
+    const stickerInput = sc.sticker || sc.mascot;
+    if (stickerInput) {
+      const STICKER_SLOTS = {
+        cover_right: { x: 9.26, y: 1.05, w: 3.0, h: 3.45 },
+        top_right: { x: 11.42, y: 0.42, w: 1.32, h: 1.32 },
+        section_right: { x: 10.15, y: 4.35, w: 2.25, h: 2.05 },
+        closing_right: { x: 9.2, y: 1.2, w: 3.1, h: 3.4 },
+      };
+      const stickers = Array.isArray(stickerInput) ? stickerInput : [stickerInput];
+      const specDir = path.dirname(path.resolve(specPath));
+      stickers.forEach((st, stIdx) => {
+        if (!st || !st.path) return;
+        const resolvedImg = path.isAbsolute(st.path) ? st.path : path.resolve(specDir, st.path);
+        if (!fs.existsSync(resolvedImg)) {
+          throw new Error(`Slide #${i + 1} sticker image not found: ${resolvedImg}`);
+        }
+        const defaultSlot =
+          layoutId === "L01"
+            ? "cover_right"
+            : layoutId === "L03"
+            ? "section_right"
+            : layoutId === "L10"
+            ? "closing_right"
+            : "top_right";
+        const box = STICKER_SLOTS[st.slot || defaultSlot] || STICKER_SLOTS.top_right;
+        const x = st.x !== undefined ? st.x : box.x;
+        const y = st.y !== undefined ? st.y : box.y;
+        const w = st.w !== undefined ? st.w : box.w;
+        const h = st.h !== undefined ? st.h : box.h;
+        slide.addImage({
+          path: resolvedImg,
+          x,
+          y,
+          w,
+          h,
+          sizing: { type: st.sizing || "contain", w, h },
+          objectName: st.name || (stIdx === 0 ? "IMG_可爱贴纸" : `IMG_可爱贴纸_${stIdx + 1}`),
+          altText: st.altText || "无字可爱插画贴纸（可自由移动、缩放或替换）",
+        });
       });
     }
 
@@ -742,7 +917,9 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
       if (hasChartSpecs) pArgs.push(tmpCharts);
       pArgs.push("--theme", tmpTheme);
       const enableBentoEffects =
-        grammar === "keynote_bento" && !cliOpts.noBentoEffects && deckOpts.bentoEffects !== false;
+        (grammar === "keynote_bento" || grammar === "soft_pastel") &&
+        !cliOpts.noBentoEffects &&
+        deckOpts.bentoEffects !== false;
       if (enableBentoEffects) pArgs.push("--bento-effects");
       const transition = cliOpts.transition || deckOpts.transition || "none";
       const animate = cliOpts.animate || deckOpts.animate || "none";

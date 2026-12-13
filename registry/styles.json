@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "description": "Single source of truth for commercial-pptx-studio: 23 polarity-aware styles (17 commercial S01-S14 + 6 art A01-A06), 5 surface grammars, and disambiguated layout IDs (L01-L13 commercial, AL01-AL08 art).",
+  "description": "Single source of truth for commercial-pptx-studio: 28 polarity-aware styles (20 commercial S01-S17 incl. sub-skins + 8 art A01-A08), 6 surface grammars (incl. soft_pastel), and disambiguated layout IDs (L01-L13 commercial, AL01-AL08 art).",
   "grammars": {
     "swiss_editorial": {
       "verify_key": "swiss",
@@ -17,6 +17,16 @@
       "label": "苹果 Keynote / 旗舰圆角 Bento",
       "allowed_line_widths_pt": [0.5, 0.75, 1.0],
       "allowed_line_widths_emu": [6350, 9525, 12700],
+      "allow_roundrect": true,
+      "enforce_swiss_grid": false,
+      "require_header_line": false,
+      "allow_subtle_effects": true
+    },
+    "soft_pastel": {
+      "verify_key": "pastel",
+      "label": "清新可爱 / 粉彩马卡龙手账",
+      "allowed_line_widths_pt": [0.5, 0.75, 1.0, 1.5],
+      "allowed_line_widths_emu": [6350, 9525, 12700, 19050],
       "allow_roundrect": true,
       "enforce_swiss_grid": false,
       "require_header_line": false,
@@ -437,6 +447,72 @@
         "accent5": "2D724F", "accent6": "A43832", "hlink": "2C4037", "folHlink": "56635D"
       }
     },
+    "S15": {
+      "style_id": "S15",
+      "name": "CreamMacaron",
+      "label": "奶油马卡龙 · 温柔粉彩手账",
+      "family": "清新可爱",
+      "grammar": "soft_pastel",
+      "verify_grammar": "pastel",
+      "deck_mode": "data_report",
+      "render_engine": "vector_grid",
+      "polarity": "light",
+      "cover_tone": "light",
+      "layout_ids": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10", "L11", "L12", "L13"],
+      "headFontFace": "Source Han Sans CN",
+      "bodyFontFace": "Source Han Sans CN",
+      "recommended_transition": "morph",
+      "scenarios": ["新媒体运营", "小红书分享", "生活方式品牌", "HR文化入职"],
+      "colors": {
+        "lt1": "FFFBF5", "dk1": "3B2F2F", "dk2": "4A3933", "lt2": "FDF1E6",
+        "accent1": "3D5E51", "accent2": "BA4232", "accent3": "6B5C54", "accent4": "EAD7C7",
+        "accent5": "1E6E58", "accent6": "B83345", "hlink": "BA4232", "folHlink": "6B5C54"
+      }
+    },
+    "S16": {
+      "style_id": "S16",
+      "name": "SakuraSoda",
+      "label": "晴空樱花苏打 · 日系清新粉彩",
+      "family": "清新可爱",
+      "grammar": "soft_pastel",
+      "verify_grammar": "pastel",
+      "deck_mode": "data_report",
+      "render_engine": "vector_grid",
+      "polarity": "light",
+      "cover_tone": "light",
+      "layout_ids": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10", "L11", "L12", "L13"],
+      "headFontFace": "Source Han Sans CN",
+      "bodyFontFace": "Source Han Sans CN",
+      "recommended_transition": "morph",
+      "scenarios": ["高校辅导员/评优", "美妆母婴运营", "教育培训课件", "Z世代轻消费"],
+      "colors": {
+        "lt1": "F8FBFF", "dk1": "263248", "dk2": "2C3E66", "lt2": "FDEFF4",
+        "accent1": "2866A8", "accent2": "BE3262", "accent3": "536278", "accent4": "DFCED9",
+        "accent5": "166E58", "accent6": "B82E4D", "hlink": "2866A8", "folHlink": "536278"
+      }
+    },
+    "S17": {
+      "style_id": "S17",
+      "name": "SunnyTangerine",
+      "label": "暖橘元气糖 · 清新活力课堂",
+      "family": "清新可爱",
+      "grammar": "soft_pastel",
+      "verify_grammar": "pastel",
+      "deck_mode": "data_report",
+      "render_engine": "vector_grid",
+      "polarity": "light",
+      "cover_tone": "light",
+      "layout_ids": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10", "L11", "L12", "L13"],
+      "headFontFace": "Source Han Sans CN",
+      "bodyFontFace": "Source Han Sans CN",
+      "recommended_transition": "morph",
+      "scenarios": ["课程分享", "门店零售培训", "学生答辩", "品牌活力复盘"],
+      "colors": {
+        "lt1": "FFFDFA", "dk1": "2E2620", "dk2": "3D2E22", "lt2": "FFF3DF",
+        "accent1": "216662", "accent2": "B84B0E", "accent3": "66574C", "accent4": "ECD6B8",
+        "accent5": "1A6E4D", "accent6": "B52F2F", "hlink": "B84B0E", "folHlink": "66574C"
+      }
+    },
     "A01": {
       "style_id": "A01",
       "name": "SongInkEditorial",
@@ -561,6 +637,50 @@
         "lt1": "161513", "dk1": "F3EEE4", "dk2": "24211D", "lt2": "24211D",
         "accent1": "C4A77D", "accent2": "D95D39", "accent3": "A39B8F", "accent4": "3A352E",
         "accent5": "6B9E78", "accent6": "C94A4A", "hlink": "C4A77D", "folHlink": "A39B8F"
+      }
+    },
+    "A07": {
+      "style_id": "A07",
+      "name": "PaperCollageCraft",
+      "label": "手作剪纸拼贴 · 绘本纸艺画册",
+      "family": "艺术画册",
+      "grammar": "gallery_art",
+      "verify_grammar": "gallery",
+      "deck_mode": "visual_art",
+      "render_engine": "art_layer_hybrid",
+      "polarity": "light",
+      "cover_tone": "light",
+      "layout_ids": ["AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08"],
+      "headFontFace": "Source Han Serif CN",
+      "bodyFontFace": "Source Han Sans CN",
+      "recommended_transition": "fade",
+      "scenarios": ["文创品牌", "绘本课程", "节气活动", "手作生活方式"],
+      "colors": {
+        "lt1": "FAF6EE", "dk1": "2C2621", "dk2": "3D3229", "lt2": "F1E8D9",
+        "accent1": "396352", "accent2": "AE4326", "accent3": "61564C", "accent4": "DFD2BE",
+        "accent5": "226850", "accent6": "AD3434", "hlink": "AE4326", "folHlink": "61564C"
+      }
+    },
+    "A08": {
+      "style_id": "A08",
+      "name": "JellyClay3D",
+      "label": "晴空果冻黏土 · 3D 轻潮画册",
+      "family": "艺术画册",
+      "grammar": "gallery_art",
+      "verify_grammar": "gallery",
+      "deck_mode": "visual_art",
+      "render_engine": "art_layer_hybrid",
+      "polarity": "light",
+      "cover_tone": "light",
+      "layout_ids": ["AL01", "AL02", "AL03", "AL04", "AL05", "AL06", "AL07", "AL08"],
+      "headFontFace": "Source Han Sans CN",
+      "bodyFontFace": "Source Han Sans CN",
+      "recommended_transition": "morph",
+      "scenarios": ["年轻消费发布", "潮玩IP提案", "小红书创意路演", "校园社团"],
+      "colors": {
+        "lt1": "F2F7FF", "dk1": "1E2942", "dk2": "253659", "lt2": "E6F0FF",
+        "accent1": "2461C8", "accent2": "C2344D", "accent3": "50607A", "accent4": "CBD9F0",
+        "accent5": "176E53", "accent6": "B82E46", "hlink": "2461C8", "folHlink": "50607A"
       }
     }
   }

@@ -576,6 +576,118 @@ function formatBaselineNumber(pres, value, unit, opts = {}) {
   return runs;
 }
 
+// ============================================================================
+// 5. Soft Pastel / Cute Journal Primitives (S15 CreamMacaron / S16 SakuraSoda / S17 SunnyTangerine)
+//    Pillowy rounded cards, stadium pill capsules, cute circular dots, journal washi-tape bars.
+//    100% native OOXML schemeClr, zero raster bloat.
+// ============================================================================
+
+function pastelCardMasterObj(
+  C,
+  {
+    name = "DECO_PASTEL_卡片",
+    x,
+    y,
+    w,
+    h,
+    fillSlot = C.background2,
+    borderSlot = C.accent4,
+    borderPt = 1.0,
+    rectRadius = 0.24,
+  }
+) {
+  return {
+    rect: {
+      objectName: name,
+      x,
+      y,
+      w,
+      h,
+      rectRadius,
+      fill: { color: fillSlot },
+      line: { color: borderSlot, width: borderPt },
+    },
+  };
+}
+
+function pastelPillAccentMasterObj(
+  C,
+  { name = "DECO_PILL_胶囊标", x, y, w = 0.42, h = 0.14, fillSlot = C.accent2 }
+) {
+  return {
+    rect: {
+      objectName: name,
+      x,
+      y,
+      w,
+      h,
+      rectRadius: 0.5,
+      fill: { color: fillSlot },
+    },
+  };
+}
+
+function pastelDotMasterObj(
+  C,
+  { name = "DECO_节点_粉彩点", x, y, size = 0.16, fillSlot = C.accent2 }
+) {
+  return {
+    rect: {
+      objectName: name,
+      x,
+      y,
+      w: size,
+      h: size,
+      fill: { color: fillSlot },
+    },
+  };
+}
+
+function pastelTapeMasterObj(
+  C,
+  { name = "DECO_TAPE_胶带条", x, y, w = 1.24, h = 0.2, fillSlot = C.accent4 }
+) {
+  return {
+    rect: {
+      objectName: name,
+      x,
+      y,
+      w,
+      h,
+      rectRadius: 0.08,
+      fill: { color: fillSlot },
+    },
+  };
+}
+
+function drawPastelCardOnSlide(
+  slide,
+  pres,
+  {
+    name = "DECO_PASTEL_附加卡",
+    x,
+    y,
+    w,
+    h,
+    fillSlot,
+    borderSlot,
+    borderPt = 1.0,
+    rectRadius = 0.24,
+  }
+) {
+  const C = pres.SchemeColor;
+  slide.addShape(pres.ShapeType.roundRect, {
+    objectName: name,
+    x,
+    y,
+    w,
+    h,
+    rectRadius,
+    fill: { color: fillSlot || C.background2 },
+    line: { color: borderSlot || C.accent4, width: borderPt },
+  });
+}
+
 module.exports = {
   STYLES_JSON_PATH,
   loadStylesRegistry,
@@ -592,6 +704,12 @@ module.exports = {
   drawBentoCardOnSlide,
   drawCapsuleBadgeOnSlide,
   drawProgressBarOnSlide,
+  // Soft Pastel / Cute Journal
+  pastelCardMasterObj,
+  pastelPillAccentMasterObj,
+  pastelDotMasterObj,
+  pastelTapeMasterObj,
+  drawPastelCardOnSlide,
   // Tech HUD
   hudCornerBracketsMasterObjs,
   hudPanelMasterObjs,

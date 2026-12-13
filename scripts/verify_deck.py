@@ -13,9 +13,11 @@ Usage:
 
 import argparse
 import glob
+import io
 import json
 import math
 import os
+import posixpath
 import re
 import sys
 import zipfile
@@ -26,10 +28,12 @@ from PIL import Image
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 P159_NS = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
 A = f"{{{A_NS}}}"
 C = f"{{{C_NS}}}"
 P = f"{{{P_NS}}}"
+R = f"{{{R_NS}}}"
 P159 = f"{{{P159_NS}}}"
 
 EMU_PER_IN = 914400.0
@@ -283,6 +287,7 @@ def check_slide_v14(sroot, lroot, pnum, issues):
 GRAMMAR_LINE_WIDTHS = {
     "swiss": {6350, 9525},                                         # 0.5pt, 0.75pt
     "bento": {6350, 9525, 12700},                                  # 0.5pt, 0.75pt, 1.0pt
+    "pastel": {6350, 9525, 12700, 19050},                          # 0.5pt, 0.75pt, 1.0pt, 1.5pt
     "brutalist": {6350, 9525, 12700, 19050, 25400, 31750},         # 0.5pt, 0.75pt, 1.0pt, 1.5pt, 2.0pt, 2.5pt
     "hud": {6350, 9525, 12700, 19050},                             # 0.5pt, 0.75pt, 1.0pt, 1.5pt
     "gallery": {6350, 7620, 9525, 12700, 19050, 25400, 31750},     # 0.5pt - 2.5pt
@@ -413,6 +418,7 @@ def verify(
         }
         banned_weights = ("Light", "Medium", "SemiBold", "Heavy", "ExtraLight", "Thin", "Black")
         min_sz_found = 999999
+        sticker_verified_count = 0
 
         for xf in xml_targets:
             root = etree.fromstring(z.read(xf))
@@ -468,52 +474,105 @@ def verify(
                 found = root.findall(f".//{A}{bad}")
                 if found:
                     issues["V10"].append(f"{xf}: banned effect <a:{bad}> ({len(found)})")
-            # V10 Whitelist: ONLY keynote_bento (S05/S05-L/S06/S08) allows 100% schemeClr linear micro-gradients
+            # V10 Whitelist: ONLY keynote_bento & soft_pastel allow 100% schemeClr linear micro-gradients
             # and <= 8% opacity soft ambient outer shadows; all other grammars strictly ban gradFill & outerShdw.
             for gf in root.findall(f".//{A}gradFill"):
-                if eff_grammar != "bento":
+                if eff_grammar not in ("bento", "pastel"):
                     issues["V10"].append(f"{xf}: banned effect <a:gradFill> (grammar={eff_grammar})")
                 else:
                     if gf.find(f"{A}path") is not None:
-                        issues["V10"].append(f"{xf}: non-linear <a:gradFill>/<a:path> banned even on bento")
+                        issues["V10"].append(f"{xf}: non-linear <a:gradFill>/<a:path> banned even on {eff_grammar}")
                     gs_list = gf.findall(f".//{A}gs")
                     if len(gs_list) < 2 or len(gs_list) > 3:
-                        issues["V10"].append(f"{xf}: bento <a:gradFill> must have 2-3 stops (found {len(gs_list)})")
+                        issues["V10"].append(f"{xf}: {eff_grammar} <a:gradFill> must have 2-3 stops (found {len(gs_list)})")
                     for gs in gs_list:
                         if gs.find(f"{A}schemeClr") is None or gs.find(f"{A}srgbClr") is not None:
-                            issues["V10"].append(f"{xf}: bento <a:gradFill> stop must use 100% <a:schemeClr>")
+                            issues["V10"].append(f"{xf}: {eff_grammar} <a:gradFill> stop must use 100% <a:schemeClr>")
             for sh in root.findall(f".//{A}outerShdw"):
-                if eff_grammar != "bento":
+                if eff_grammar not in ("bento", "pastel"):
                     issues["V10"].append(f"{xf}: banned effect <a:outerShdw> (grammar={eff_grammar})")
                 else:
                     sc = sh.find(f"{A}schemeClr")
                     if sc is None or sh.find(f"{A}srgbClr") is not None:
-                        issues["V10"].append(f"{xf}: bento <a:outerShdw> must use <a:schemeClr>")
+                        issues["V10"].append(f"{xf}: {eff_grammar} <a:outerShdw> must use <a:schemeClr>")
                     else:
                         alp = sc.find(f"{A}alpha")
                         if alp is None:
-                            issues["V10"].append(f"{xf}: bento <a:outerShdw> missing explicit <a:alpha> (<=8000)")
+                            issues["V10"].append(f"{xf}: {eff_grammar} <a:outerShdw> missing explicit <a:alpha> (<=8000)")
                         else:
                             try:
                                 a_val = int(alp.get("val", "100000"))
                             except ValueError:
                                 a_val = 100000
                             if a_val > 8000:
-                                issues["V10"].append(f"{xf}: bento <a:outerShdw> alpha={a_val/1000:.1f}% > 8.0% max")
+                                issues["V10"].append(f"{xf}: {eff_grammar} <a:outerShdw> alpha={a_val/1000:.1f}% > 8.0% max")
             if is_chart:
                 for bad3d in ("bar3DChart", "line3DChart", "pie3DChart", "view3D"):
                     if root.findall(f".//{C}{bad3d}"):
                         issues["V10"].append(f"{xf}: 3D chart element <c:{bad3d}>")
 
-            if eff_grammar not in ("bento", "brutalist", "gallery"):
+            if eff_grammar not in ("bento", "pastel", "brutalist", "gallery"):
                 for prst in root.findall(f".//{A}prstGeom"):
                     if prst.get("prst") == "roundRect":
                         issues["V11"].append(f"{xf}: roundRect shape found (not allowed for grammar={eff_grammar})")
-            if not is_art_mode and root.findall(f".//{P}pic"):
-                issues["V11"].append(f"{xf}: image <p:pic> found")
+            if not is_art_mode:
+                pics = root.findall(f".//{P}pic")
+                if pics:
+                    has_native_txt = any(t.text and t.text.strip() for t in root.findall(f".//{A}t"))
+                    rels_map = {}
+                    rels_path = posixpath.join(posixpath.dirname(xf), "_rels", posixpath.basename(xf) + ".rels")
+                    if rels_path in names:
+                        rroot = etree.fromstring(z.read(rels_path))
+                        for rel in rroot:
+                            rid = rel.get("Id")
+                            tgt = rel.get("Target")
+                            if rid and tgt:
+                                rels_map[rid] = posixpath.normpath(posixpath.join(posixpath.dirname(xf), tgt))
+                    for pic in pics:
+                        cnv = pic.find(f".//{P}cNvPr")
+                        pnm = cnv.get("name", "") if cnv is not None else ""
+                        bb = get_bbox_in(pic)
+                        area_ratio = (bb[2] * bb[3]) / (13.333 * 7.5) if bb else 1.0
+                        is_whitelisted_sticker = (
+                            pnm.startswith("IMG_可爱贴纸")
+                            and area_ratio <= 0.22
+                            and has_native_txt
+                        )
+                        if not is_whitelisted_sticker:
+                            issues["V11"].append(f"{xf}: non-sticker image <p:pic> '{pnm}' found (area={area_ratio:.1%})")
+                        else:
+                            blip = pic.find(f".//{A}blip")
+                            rid = blip.get(f"{R}embed") if blip is not None else None
+                            media_target = rels_map.get(rid) if rid else None
+                            has_real_alpha = False
+                            alpha_err = None
+                            if not media_target or media_target not in names:
+                                alpha_err = f"unresolved media target ({rid})"
+                            else:
+                                try:
+                                    with Image.open(io.BytesIO(z.read(media_target))) as sim:
+                                        if sim.mode in ("RGBA", "LA") or (sim.mode == "P" and "transparency" in sim.info):
+                                            a_min, _a_max = sim.convert("RGBA").getchannel("A").getextrema()
+                                            has_real_alpha = a_min < 255
+                                except Exception as ex:
+                                    alpha_err = str(ex)
+                            if not has_real_alpha:
+                                reason = alpha_err or "opaque background (no transparent pixels alpha < 255)"
+                                issues["V11"].append(
+                                    f"{xf}: sticker '{pnm}' ({media_target or 'unknown'}) failed PNG transparency check: {reason}"
+                                )
+                            else:
+                                sticker_verified_count += 1
 
         if not is_art_mode and media_files:
-            issues["V11"].append(f"Embedded media files found: {media_files}")
+            # Allow embedded media ONLY if every <p:pic> across slides passed the whitelisted sticker check above
+            has_any_pic = False
+            for sf in slide_files:
+                if etree.fromstring(z.read(sf)).findall(f".//{P}pic"):
+                    has_any_pic = True
+                    break
+            if not has_any_pic:
+                issues["V11"].append(f"Embedded orphan media files found: {media_files}")
 
         for tag in ("majorFont", "minorFont"):
             fnode = theme_root.find(f".//{A}fontScheme/{A}{tag}")
@@ -646,7 +705,7 @@ def verify(
                                     issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside gallery safe zone")
                                 if y < 0.45 or y2 > 7.30:
                                     issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: y=[{y},{y2}] outside gallery safe zone")
-                        elif eff_grammar in ("bento", "brutalist", "hud"):
+                        elif eff_grammar in ("bento", "pastel", "brutalist", "hud"):
                             if not is_bleed_deco:
                                 if x < 0.40 or x2 > 12.95:
                                     issues["V07"].append(f"P{pnum:02d} ({src_label}) {nm}: x=[{x},{x2}] outside {eff_grammar} safe zone [0.40,12.95]")
@@ -915,7 +974,7 @@ def verify(
             a2_r, a2_g, a2_b = acc2_rgb
             lt2_rgb = hex_to_rgb(theme_colors.get("lt2", theme_colors["lt1"]))
             l2_r, l2_g, l2_b = lt2_rgb
-            count_card_bg_as_ws = eff_grammar in ("bento", "brutalist", "hud")
+            count_card_bg_as_ws = eff_grammar in ("bento", "pastel", "brutalist", "hud")
             total_pixels = 0
             total_acc2_pixels = 0
             for idx, pth in enumerate(pngs):
@@ -951,7 +1010,7 @@ def verify(
                     issues["V08"].append(f"P{pnum:02d}: whitespace {ws_pct:.1f}% < {req_ws:.0f}%")
 
             deck_acc2_pct = total_acc2_pixels / total_pixels * 100.0
-            max_acc2 = 12.0 if is_art_mode else (4.0 if eff_grammar == "brutalist" else 2.0)
+            max_acc2 = 12.0 if is_art_mode else (4.0 if eff_grammar == "brutalist" else (3.5 if eff_grammar == "pastel" else 2.0))
             if deck_acc2_pct > max_acc2:
                 issues["V19"].append(f"Deck-wide accent2 pixel share {deck_acc2_pct:.3f}% > {max_acc2:.1f}%")
             print("\n--- Rendered Pixel Metrics (1920x1080) ---")
@@ -988,6 +1047,11 @@ def verify(
         if not ok:
             failed += 1
         entry = {"status": "PASS" if ok else "FAIL", "issues": list(issues[code])}
+        if code == "V11" and ok and sticker_verified_count > 0:
+            entry["scope_note"] = (
+                f"Checked sticker object name, area <= 22%, and PNG alpha transparency for {sticker_verified_count} sticker(s); "
+                "absence of baked text must still be confirmed via V15 visual inspection."
+            )
         if code == "V25":
             entry["scope_note"] = (
                 "Limited text blacklist pre-check only; does NOT guarantee absence of unlisted brands, "
@@ -1003,6 +1067,11 @@ def verify(
         extra_note = ""
         if code == "V14" and ok:
             extra_note = " (automated overflow/collision pre-check; still confirm visually on 1920x1080 PNG)"
+        elif code == "V11" and ok and sticker_verified_count > 0:
+            extra_note = (
+                f" (verified name/area<=22%/PNG alpha transparency for {sticker_verified_count} sticker(s); "
+                "confirm no baked text via V15 visual inspection)"
+            )
         elif code == "V25" and ok:
             extra_note = " (limited text blacklist scan only; manual brand/logo/data compliance review still required)"
         print(f"  {code}: {'PASS' + extra_note if ok else f'FAIL ({len(issues[code])} issue(s))'}")
@@ -1072,7 +1141,7 @@ def main():
     parser.add_argument("--expected-layouts-json", help="Optional JSON list of expected layout names per slide")
     parser.add_argument(
         "--grammar",
-        choices=["swiss", "bento", "brutalist", "hud", "gallery"],
+        choices=["swiss", "bento", "pastel", "brutalist", "hud", "gallery"],
         default=None,
         help="Visual surface grammar controlling V06/V07/V09/V11/V18/V21 (overrides --style-id and --deck-mode visual defaults)",
     )

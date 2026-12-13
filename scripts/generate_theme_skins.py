@@ -60,6 +60,30 @@ DEFAULT_SKINS = {
             "accent5": "15803D", "accent6": "B91C1C", "hlink": "0066CC", "folHlink": "4B5563",
         },
     },
+    "奶油马卡龙": {
+        "scheme_name": "CreamMacaron",
+        "colors": {
+            "lt1": "FFFBF5", "dk1": "3B2F2F", "dk2": "4A3933", "lt2": "FDF1E6",
+            "accent1": "3D5E51", "accent2": "BA4232", "accent3": "6B5C54", "accent4": "EAD7C7",
+            "accent5": "1E6E58", "accent6": "B83345", "hlink": "BA4232", "folHlink": "6B5C54",
+        },
+    },
+    "晴空樱花": {
+        "scheme_name": "SakuraSoda",
+        "colors": {
+            "lt1": "F8FBFF", "dk1": "263248", "dk2": "2C3E66", "lt2": "FDEFF4",
+            "accent1": "2866A8", "accent2": "BE3262", "accent3": "536278", "accent4": "DFCED9",
+            "accent5": "166E58", "accent6": "B82E4D", "hlink": "2866A8", "folHlink": "536278",
+        },
+    },
+    "暖橘元气": {
+        "scheme_name": "SunnyTangerine",
+        "colors": {
+            "lt1": "FFFDFA", "dk1": "2E2620", "dk2": "3D2E22", "lt2": "FFF3DF",
+            "accent1": "216662", "accent2": "B84B0E", "accent3": "66574C", "accent4": "ECD6B8",
+            "accent5": "1A6E4D", "accent6": "B52F2F", "hlink": "B84B0E", "folHlink": "66574C",
+        },
+    },
 }
 
 

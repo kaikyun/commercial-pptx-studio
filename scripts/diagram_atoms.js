@@ -34,6 +34,8 @@ const DIAGRAM_ATOMS = [
   "waterfall",
   "matrix_2x2",
   "pyramid",
+  "gantt",
+  "nine_box",
 ];
 
 function _r(n) {
@@ -1453,6 +1455,516 @@ function drawPyramidModel(slide, pres, opts = {}) {
   });
 }
 
+/**
+ * 10. GANTT ATOM — PMO / Roadmap Native Editable Gantt Timeline
+ *     (Left task lane + top period grid + semantic status bars + milestone diamonds + optional Today dashed line)
+ *
+ * @param {object} slide
+ * @param {object} pres
+ * @param {object} opts
+ * @param {string[]} opts.periods - e.g. ["1月","2月",...,"6月"] or ["Q1","Q2","Q3","Q4"] (2..12)
+ * @param {Array<{name:string, phase?:string, start:number, end:number, status?:string, owner?:string, milestone?:boolean}>} opts.tasks - 2..7 rows
+ * @param {number} [opts.todayAt] - Optional 0..periods.length vertical dashed marker
+ * @param {string} [opts.todayLabel="当前"]
+ */
+function drawGanttTimeline(slide, pres, opts = {}) {
+  const C = pres.SchemeColor;
+  const S = pres.ShapeType;
+  const {
+    periods = ["Q1", "Q2", "Q3", "Q4"],
+    tasks = [],
+    todayAt = null,
+    todayLabel = "当前",
+    x = 0.667,
+    y = 2.18,
+    w = 12.0,
+    h = 3.52,
+  } = opts;
+
+  const rawPeriods = Array.isArray(periods) ? periods : [];
+  const rawTasks = Array.isArray(tasks) ? tasks : [];
+  if (rawPeriods.length < 2) {
+    throw new Error(`Gantt diagram requires at least 2 periods (got ${rawPeriods.length}).`);
+  }
+  if (rawPeriods.length > 12) {
+    throw new Error(
+      `Gantt diagram supports at most 12 periods per slide (got ${rawPeriods.length}); please group periods or split into multiple slides.`
+    );
+  }
+  if (rawTasks.length === 0) {
+    throw new Error("Gantt diagram requires at least 1 task.");
+  }
+  if (rawTasks.length > 7) {
+    throw new Error(
+      `Gantt diagram supports at most 7 tasks per slide (got ${rawTasks.length}); please split tasks across multiple slides.`
+    );
+  }
+  const pList = rawPeriods;
+  const tList = rawTasks;
+
+  const hasToday = todayAt !== null && todayAt !== undefined && todayAt !== "" && Number.isFinite(Number(todayAt));
+
+  const labelW = 3.25;
+  const gridX = x + labelW;
+  const gridW = w - labelW;
+  const colW = gridW / pList.length;
+
+  const legendH = 0.28;
+  const hdrH = 0.36;
+  const todayFootH = hasToday ? 0.28 : 0.0;
+  const tableY = y + legendH;
+  const bodyY = tableY + hdrH;
+  const bodyH = h - legendH - hdrH - todayFootH;
+  const rowH = bodyH / tList.length;
+
+  const STATUS_COLOR = {
+    done: C.accent5,
+    active: C.accent2,
+    risk: C.accent6,
+    planned: C.accent1,
+  };
+  const STATUS_LABEL = {
+    done: "已完成",
+    active: "进行中",
+    risk: "风险/延期",
+    planned: "计划中",
+  };
+
+  // Pre-validate tasks and collect used statuses for the dedicated top legend row
+  const usedStatuses = new Set();
+  const parsedTasks = tList.map((t, ri) => {
+    const rawStart = Number(t.start);
+    if (t.start === undefined || t.start === null || t.start === "" || !Number.isFinite(rawStart)) {
+      throw new Error(
+        `Gantt task #${ri + 1} ('${t.name || ""}') has invalid start=${JSON.stringify(t.start)}; expected a finite number.`
+      );
+    }
+    const rawEnd =
+      t.milestone && (t.end === undefined || t.end === null || t.end === "")
+        ? rawStart
+        : Number(t.end);
+    if (
+      (!t.milestone && (t.end === undefined || t.end === null || t.end === "")) ||
+      !Number.isFinite(rawEnd)
+    ) {
+      throw new Error(
+        `Gantt task #${ri + 1} ('${t.name || ""}') has invalid end=${JSON.stringify(t.end)}; expected a finite number.`
+      );
+    }
+    if (!t.milestone && rawEnd < rawStart) {
+      throw new Error(
+        `Gantt task #${ri + 1} ('${t.name || ""}') has end (${rawEnd}) < start (${rawStart}); invalid negative duration cannot be silently converted to a milestone.`
+      );
+    }
+    const st = STATUS_COLOR[t.status] ? t.status : "planned";
+    usedStatuses.add(st);
+    const sVal = Math.max(0, Math.min(pList.length, rawStart));
+    const eVal = Math.max(sVal, Math.min(pList.length, rawEnd));
+    const isMilestone = Boolean(t.milestone) || rawStart === rawEnd;
+    return { t, ri, st, sVal, eVal, isMilestone };
+  });
+
+  // Dedicated top status legend row (completely separated from bottom today marker)
+  let lx = x + 0.06;
+  const ly = y + 0.02;
+  ["done", "active", "planned", "risk"].forEach((st) => {
+    if (!usedStatuses.has(st)) return;
+    slide.addShape(S.rect, {
+      objectName: `DIAG_gantt_leg_dot_${st}`,
+      x: _r(lx),
+      y: _r(ly + 0.04),
+      w: 0.14,
+      h: 0.14,
+      fill: { color: STATUS_COLOR[st] },
+      line: { type: "none" },
+    });
+    slide.addText(STATUS_LABEL[st], {
+      objectName: `DIAG_gantt_leg_lbl_${st}`,
+      x: _r(lx + 0.20),
+      y: _r(ly - 0.01),
+      w: 0.92,
+      h: 0.24,
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      color: C.accent3,
+      valign: "middle",
+      margin: 0,
+    });
+    lx += 1.18;
+  });
+
+  // Top header background
+  slide.addShape(S.rect, {
+    objectName: "DIAG_gantt_hdr_bg",
+    x: _r(x),
+    y: _r(tableY),
+    w: _r(w),
+    h: _r(hdrH),
+    fill: { color: C.background2 },
+    line: { type: "none" },
+  });
+  _line(slide, pres, "DIAG_gantt_hdr_btm", x, tableY + hdrH, x + w, tableY + hdrH, C.text1, 0.75);
+
+  slide.addText("关键任务与里程碑", {
+    objectName: "DIAG_gantt_hdr_task",
+    x: _r(x + 0.14),
+    y: _r(tableY + 0.03),
+    w: _r(labelW - 0.24),
+    h: _r(hdrH - 0.06),
+    fontFace: FONT_MINOR,
+    fontSize: 12,
+    bold: true,
+    color: C.text1,
+    valign: "middle",
+    margin: 0,
+  });
+
+  // Period header labels & vertical gridlines
+  pList.forEach((pl, pi) => {
+    const px = gridX + pi * colW;
+    _line(slide, pres, `DIAG_gantt_vgrid_${pi}`, px, tableY, px, bodyY + bodyH, C.accent4, 0.5);
+    slide.addText(String(pl), {
+      objectName: `DIAG_gantt_period_${pi + 1}`,
+      x: _r(px + 0.02),
+      y: _r(tableY + 0.03),
+      w: _r(colW - 0.04),
+      h: _r(hdrH - 0.06),
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: C.accent3,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    });
+  });
+  _line(slide, pres, "DIAG_gantt_vgrid_end", x + w, tableY, x + w, bodyY + bodyH, C.accent4, 0.5);
+
+  // Task rows + duration bars / milestone diamonds
+  parsedTasks.forEach(({ t, ri, st, sVal, eVal, isMilestone }) => {
+    const ry = bodyY + ri * rowH;
+    const midY = ry + rowH / 2;
+    if (ri > 0) {
+      _line(slide, pres, `DIAG_gantt_rsep_${ri}`, x, ry, x + w, ry, C.accent4, 0.5);
+    }
+
+    const barCol = STATUS_COLOR[st];
+
+    const lblRuns = [];
+    if (t.phase) {
+      lblRuns.push({
+        text: `[${t.phase}] `,
+        options: { fontFace: FONT_MINOR, fontSize: 12, bold: true, color: C.accent3 },
+      });
+    }
+    lblRuns.push({
+      text: t.name || `任务 ${ri + 1}`,
+      options: { fontFace: FONT_MINOR, fontSize: 12, bold: true, color: C.text1 },
+    });
+    slide.addText(lblRuns, {
+      objectName: `DIAG_gantt_lbl_${ri + 1}`,
+      x: _r(x + 0.14),
+      y: _r(ry + 0.03),
+      w: _r(labelW - 0.24),
+      h: _r(rowH - 0.06),
+      valign: "middle",
+      margin: 0,
+    });
+
+    if (isMilestone) {
+      const mx = gridX + sVal * colW;
+      const dSz = Math.min(0.24, rowH * 0.56);
+      slide.addShape(S.diamond || S.rect, {
+        objectName: `DIAG_gantt_ms_${ri + 1}`,
+        x: _r(mx - dSz / 2),
+        y: _r(midY - dSz / 2),
+        w: _r(dSz),
+        h: _r(dSz),
+        fill: { color: barCol },
+        line: { type: "none" },
+      });
+      if (t.owner) {
+        const rightSpace = x + w - (mx + dSz / 2 + 0.08);
+        const placeLeft = rightSpace < 1.2;
+        slide.addText(String(t.owner), {
+          objectName: `DIAG_gantt_ms_txt_${ri + 1}`,
+          x: _r(placeLeft ? mx - dSz / 2 - 1.38 : mx + dSz / 2 + 0.08),
+          y: _r(ry + 0.04),
+          w: 1.30,
+          h: _r(rowH - 0.08),
+          fontFace: FONT_MINOR,
+          fontSize: 12,
+          bold: true,
+          color: C.text1,
+          align: placeLeft ? "right" : "left",
+          valign: "middle",
+          margin: 0,
+        });
+      }
+    } else {
+      const bx = gridX + sVal * colW + 0.04;
+      const bw = Math.max(0.28, (eVal - sVal) * colW - 0.08);
+      const bh = Math.min(0.28, Math.max(0.18, rowH * 0.56));
+      slide.addShape(S.rect, {
+        objectName: `DIAG_gantt_bar_${ri + 1}`,
+        x: _r(bx),
+        y: _r(midY - bh / 2),
+        w: _r(bw),
+        h: _r(bh),
+        fill: { color: barCol },
+        line: { type: "none" },
+      });
+      if (t.owner) {
+        const rightSpace = x + w - (bx + bw + 0.08);
+        if (bw >= 1.35) {
+          slide.addText(String(t.owner), {
+            objectName: `DIAG_gantt_bar_txt_${ri + 1}`,
+            x: _r(bx + 0.08),
+            y: _r(midY - bh / 2),
+            w: _r(bw - 0.16),
+            h: _r(bh),
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            bold: true,
+            color: C.background1,
+            align: "center",
+            valign: "middle",
+            margin: 0,
+          });
+        } else if (rightSpace >= 1.1) {
+          slide.addText(String(t.owner), {
+            objectName: `DIAG_gantt_bar_txt_${ri + 1}`,
+            x: _r(bx + bw + 0.08),
+            y: _r(ry + 0.03),
+            w: _r(Math.min(1.5, rightSpace)),
+            h: _r(rowH - 0.06),
+            fontFace: FONT_MINOR,
+            fontSize: 12,
+            color: C.accent3,
+            align: "left",
+            valign: "middle",
+            margin: 0,
+          });
+        }
+      }
+    }
+  });
+  _line(slide, pres, "DIAG_gantt_btm", x, bodyY + bodyH, x + w, bodyY + bodyH, C.text1, 0.75);
+
+  // Optional Today dashed reference marker (dedicated bottom strip -> zero collision at any todayAt)
+  if (hasToday) {
+    const tPos = Math.max(0, Math.min(pList.length, Number(todayAt)));
+    const tx = gridX + tPos * colW;
+    _line(slide, pres, "DIAG_gantt_today_line", tx, tableY + hdrH, tx, bodyY + bodyH, C.accent2, 1.0, {
+      dashType: "dash",
+    });
+    const lblText = String(todayLabel || "当前");
+    const lblW = Math.max(1.25, Math.min(2.2, lblText.length * 0.18 + 0.30));
+    const lblX = Math.max(gridX, Math.min(x + w - lblW, tx - lblW / 2));
+    slide.addText(lblText, {
+      objectName: "DIAG_gantt_today_lbl",
+      x: _r(lblX),
+      y: _r(bodyY + bodyH + 0.04),
+      w: _r(lblW),
+      h: 0.24,
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: C.text1,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    });
+  }
+}
+
+/**
+ * 11. NINE_BOX ATOM — HRBP 3x3 Talent Calibration Nine-Box Grid
+ *     (X-axis Performance Low->High x Y-axis Potential Low->High, 9 tiered editable cards)
+ *
+ * @param {object} slide
+ * @param {object} pres
+ * @param {object} opts
+ * @param {string} [opts.xAxis="绩效表现"]
+ * @param {string} [opts.yAxis="发展潜力"]
+ * @param {string[]} [opts.xTicks=["待提升","达标","卓越"]]
+ * @param {string[]} [opts.yTicks=["高潜","中潜","稳定"]] - top -> bottom
+ * @param {Array<{title:string, metric?:string, desc?:string, tier?:string}>} opts.boxes - 9 cells (row-major top-left -> bottom-right)
+ */
+function drawNineBoxGrid(slide, pres, opts = {}) {
+  const C = pres.SchemeColor;
+  const S = pres.ShapeType;
+  const {
+    xAxis = "绩效表现",
+    yAxis = "发展潜力",
+    xTicks = ["待提升", "达标", "卓越"],
+    yTicks = ["高潜", "中潜", "稳定"],
+    boxes = [],
+    x = 0.667,
+    y = 2.16,
+    w = 12.0,
+    h = 3.54,
+  } = opts;
+
+  const list = boxes.slice(0, 9);
+  if (list.length < 9) return;
+
+  const yAxisW = 0.92;
+  const xAxisH = 0.58;
+  const gridX = x + yAxisW;
+  const gridY = y;
+  const gridW = w - yAxisW;
+  const gridH = h - xAxisH;
+
+  const gap = 0.08;
+  const cellW = (gridW - gap * 2) / 3;
+  const cellH = (gridH - gap * 2) / 3;
+
+  // Axes
+  const axX = gridX - 0.12;
+  const axY = gridY + gridH + 0.06;
+  _line(slide, pres, "DIAG_ninebox_yaxis", axX, axY, axX, gridY, C.text1, 0.75, { endArrowType: "triangle" });
+  _line(slide, pres, "DIAG_ninebox_xaxis", axX, axY, gridX + gridW, axY, C.text1, 0.75, { endArrowType: "triangle" });
+
+  // Y-axis row ticks (top -> bottom)
+  for (let r = 0; r < 3; r++) {
+    const cy = gridY + r * (cellH + gap);
+    slide.addText(String(yTicks[r] || ""), {
+      objectName: `DIAG_ninebox_ytick_${r + 1}`,
+      x: _r(x),
+      y: _r(cy + cellH / 2 - 0.15),
+      w: _r(yAxisW - 0.22),
+      h: 0.30,
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: C.accent3,
+      align: "right",
+      valign: "middle",
+      margin: 0,
+    });
+  }
+
+  // X-axis col ticks + dedicated non-overlapping axis caption row
+  for (let c = 0; c < 3; c++) {
+    const cx = gridX + c * (cellW + gap);
+    slide.addText(String(xTicks[c] || ""), {
+      objectName: `DIAG_ninebox_xtick_${c + 1}`,
+      x: _r(cx),
+      y: _r(axY + 0.04),
+      w: _r(cellW),
+      h: 0.22,
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: C.accent3,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    });
+  }
+  slide.addText(`纵轴：${yAxis} ↑   |   横轴：${xAxis} →`, {
+    objectName: "DIAG_ninebox_axis_note",
+    x: _r(gridX),
+    y: _r(axY + 0.28),
+    w: _r(gridW),
+    h: 0.22,
+    fontFace: FONT_MINOR,
+    fontSize: 12,
+    color: C.accent3,
+    align: "center",
+    valign: "middle",
+    margin: 0,
+  });
+
+  // Default tier map by (row, col): top-right=star, top-mid/mid-right=high, bottom-left=risk, else core
+  const defaultTier = (r, c) => {
+    if (r === 0 && c === 2) return "star";
+    if ((r === 0 && c === 1) || (r === 1 && c === 2)) return "high";
+    if (r === 2 && c === 0) return "risk";
+    return "core";
+  };
+
+  for (let idx = 0; idx < 9; idx++) {
+    const r = Math.floor(idx / 3);
+    const c = idx % 3;
+    const item = list[idx] || {};
+    const tier = item.tier || defaultTier(r, c);
+    const cx = gridX + c * (cellW + gap);
+    const cy = gridY + r * (cellH + gap);
+
+    const isStar = tier === "star";
+    const isHigh = tier === "high";
+    const isRisk = tier === "risk";
+    const fillCol = isStar || isHigh ? C.background2 : C.background1;
+    const barCol = isStar ? C.accent2 : isHigh ? C.accent5 : isRisk ? C.accent6 : C.accent1;
+    const borderCol = isStar ? C.accent2 : isHigh ? C.accent5 : isRisk ? C.accent6 : C.accent4;
+
+    slide.addShape(S.rect, {
+      objectName: `DIAG_ninebox_bg_${idx + 1}`,
+      x: _r(cx),
+      y: _r(cy),
+      w: _r(cellW),
+      h: _r(cellH),
+      fill: { color: fillCol },
+      line: { color: borderCol, width: isStar ? 1.0 : 0.75 },
+    });
+    slide.addShape(S.rect, {
+      objectName: `DIAG_ninebox_bar_${idx + 1}`,
+      x: _r(cx),
+      y: _r(cy),
+      w: 0.07,
+      h: _r(cellH),
+      fill: { color: barCol },
+      line: { type: "none" },
+    });
+
+    const hasMetric = Boolean(item.metric);
+    slide.addText(item.title || "", {
+      objectName: `DIAG_ninebox_title_${idx + 1}`,
+      x: _r(cx + 0.16),
+      y: _r(cy + 0.08),
+      w: _r(hasMetric ? cellW - 1.50 : cellW - 0.24),
+      h: 0.28,
+      fontFace: FONT_MINOR,
+      fontSize: 13,
+      bold: true,
+      color: C.text1,
+      valign: "middle",
+      margin: 0,
+    });
+    if (hasMetric) {
+      slide.addText(String(item.metric), {
+        objectName: `DIAG_ninebox_metric_${idx + 1}`,
+        x: _r(cx + cellW - 1.32),
+        y: _r(cy + 0.08),
+        w: 1.20,
+        h: 0.28,
+        fontFace: FONT_MINOR,
+        fontSize: 12,
+        bold: true,
+        color: isStar ? C.text1 : barCol,
+        align: "right",
+        valign: "middle",
+        margin: 0,
+      });
+    }
+    slide.addText(item.desc || "", {
+      objectName: `DIAG_ninebox_desc_${idx + 1}`,
+      x: _r(cx + 0.16),
+      y: _r(cy + 0.38),
+      w: _r(cellW - 0.26),
+      h: _r(Math.max(0.32, cellH - 0.44)),
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      color: C.accent3,
+      lineSpacingMultiple: 1.2,
+      valign: "top",
+      margin: 0,
+    });
+  }
+}
+
 module.exports = {
   DIAGRAM_ATOMS,
   addSlideNotes,
@@ -1465,4 +1977,6 @@ module.exports = {
   drawWaterfallBridge,
   drawMatrix2x2,
   drawPyramidModel,
+  drawGanttTimeline,
+  drawNineBoxGrid,
 };

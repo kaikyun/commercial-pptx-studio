@@ -177,6 +177,9 @@ DLBL_ORDER = [
 SER_BAR_ORDER = ["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "shape", "extLst"]
 SER_LINE_ORDER = ["idx", "order", "tx", "spPr", "marker", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "smooth", "extLst"]
 SER_PIE_ORDER = ["idx", "order", "tx", "spPr", "explosion", "dPt", "dLbls", "cat", "val", "extLst"]
+SER_RADAR_ORDER = ["idx", "order", "tx", "spPr", "marker", "dPt", "dLbls", "cat", "val", "extLst"]
+SER_SCATTER_ORDER = ["idx", "order", "tx", "spPr", "marker", "dPt", "dLbls", "trendline", "errBars", "xVal", "yVal", "smooth", "extLst"]
+SER_BUBBLE_ORDER = ["idx", "order", "tx", "spPr", "invertIfNegative", "dPt", "dLbls", "trendline", "errBars", "xVal", "yVal", "bubbleSize", "bubble3D", "extLst"]
 BAR_CHART_ORDER = ["barDir", "grouping", "varyColors", "ser", "dLbls", "gapWidth", "overlap", "serLines", "axId", "extLst"]
 LEGEND_ORDER = ["legendPos", "legendEntry", "layout", "overlay", "spPr", "txPr", "extLst"]
 SPPR_ORDER = [
@@ -502,7 +505,8 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
     for v_idx, valAx in enumerate(plotArea.findall(f"{C}valAx")):
         ax_pos_el = valAx.find(f"{C}axPos")
         ax_pos = ax_pos_el.get("val") if ax_pos_el is not None else "l"
-        is_secondary = v_idx > 0 or ax_pos == "r"
+        is_xy_chart = kind in ("scatter", "bubble")
+        is_secondary = (not is_xy_chart) and (v_idx > 0 or ax_pos == "r")
         for tag in ("majorTickMark", "minorTickMark"):
             el = valAx.find(f"{C}{tag}")
             if el is not None:
@@ -513,12 +517,19 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
             insert_ordered(valAx, spPr, AX_ORDER)
         else:
             spPr.clear()
-        ln = etree.SubElement(spPr, f"{A}ln")
-        etree.SubElement(ln, f"{A}noFill")
+        if is_xy_chart and ax_pos == "b":
+            ln = etree.SubElement(spPr, f"{A}ln", w="9525")  # 0.75pt dk1 X-axis baseline
+            sf = etree.SubElement(ln, f"{A}solidFill")
+            etree.SubElement(sf, f"{A}schemeClr", val="dk1")
+        else:
+            ln = etree.SubElement(spPr, f"{A}ln")
+            etree.SubElement(ln, f"{A}noFill")
 
+        show_x_grid = bool(chart_spec.get("x_gridlines", False))
+        is_xy_x_axis = is_xy_chart and ax_pos == "b"
         for g in valAx.findall(f"{C}majorGridlines"):
             valAx.remove(g)
-        if not is_hbar and not is_secondary:
+        if not is_hbar and not is_secondary and (not is_xy_x_axis or show_x_grid):
             mg = etree.Element(f"{C}majorGridlines")
             gsp = etree.SubElement(mg, f"{C}spPr")
             gln = etree.SubElement(gsp, f"{A}ln", w="6350")  # 0.5pt
@@ -846,6 +857,124 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                             if otx is not None:
                                 dl.remove(otx)
                             insert_ordered(dl, make_txpr(1200, True, txt_col), DLBL_ORDER)
+
+    elif kind == "radar":
+        rChart = plotArea.find(f"{C}radarChart")
+        if rChart is not None:
+            series_colors = chart_spec.get("series_colors", ["accent1", "accent2", "accent5", "accent3"])
+            is_filled = bool(chart_spec.get("filled"))
+            for s_idx, ser in enumerate(rChart.findall(f"{C}ser")):
+                scol = series_colors[min(s_idx, len(series_colors) - 1)]
+                spPr = ser.find(f"{C}spPr")
+                if spPr is None:
+                    spPr = etree.Element(f"{C}spPr")
+                    insert_ordered(ser, spPr, SER_RADAR_ORDER)
+                else:
+                    spPr.clear()
+                if is_filled:
+                    sf = etree.SubElement(spPr, f"{A}solidFill")
+                    sc_el = etree.SubElement(sf, f"{A}schemeClr", val=scol)
+                    etree.SubElement(sc_el, f"{A}alpha", val="28000")
+                ln = etree.SubElement(spPr, f"{A}ln", w="19050")  # 1.5pt
+                lsf = etree.SubElement(ln, f"{A}solidFill")
+                etree.SubElement(lsf, f"{A}schemeClr", val=scol)
+
+                m = ser.find(f"{C}marker")
+                if m is None:
+                    m = etree.Element(f"{C}marker")
+                    insert_ordered(ser, m, SER_RADAR_ORDER)
+                else:
+                    m.clear()
+                etree.SubElement(m, f"{C}symbol", val="circle")
+                etree.SubElement(m, f"{C}size", val="6")
+                msp = etree.SubElement(m, f"{C}spPr")
+                msf = etree.SubElement(msp, f"{A}solidFill")
+                etree.SubElement(msf, f"{A}schemeClr", val=scol)
+                mln = etree.SubElement(msp, f"{A}ln", w="6350")
+                mlsf = etree.SubElement(mln, f"{A}solidFill")
+                etree.SubElement(mlsf, f"{A}schemeClr", val="lt1")
+
+                dLbls = ser.find(f"{C}dLbls")
+                if dLbls is not None:
+                    old_tx = dLbls.find(f"{C}txPr")
+                    if old_tx is not None:
+                        dLbls.remove(old_tx)
+                    insert_ordered(dLbls, make_txpr(1200, True, "dk1"), DLBLS_ORDER)
+
+    elif kind == "scatter":
+        sChart = plotArea.find(f"{C}scatterChart")
+        if sChart is not None:
+            series_colors = chart_spec.get("series_colors", ["accent1", "accent2", "accent5", "accent3"])
+            show_line = bool(chart_spec.get("show_line"))
+            for s_idx, ser in enumerate(sChart.findall(f"{C}ser")):
+                scol = series_colors[min(s_idx, len(series_colors) - 1)]
+                spPr = ser.find(f"{C}spPr")
+                if spPr is None:
+                    spPr = etree.Element(f"{C}spPr")
+                    insert_ordered(ser, spPr, SER_SCATTER_ORDER)
+                else:
+                    spPr.clear()
+                if show_line:
+                    ln = etree.SubElement(spPr, f"{A}ln", w="19050")
+                    lsf = etree.SubElement(ln, f"{A}solidFill")
+                    etree.SubElement(lsf, f"{A}schemeClr", val=scol)
+                else:
+                    ln = etree.SubElement(spPr, f"{A}ln")
+                    etree.SubElement(ln, f"{A}noFill")
+
+                m = ser.find(f"{C}marker")
+                if m is None:
+                    m = etree.Element(f"{C}marker")
+                    insert_ordered(ser, m, SER_SCATTER_ORDER)
+                else:
+                    m.clear()
+                etree.SubElement(m, f"{C}symbol", val="circle")
+                etree.SubElement(m, f"{C}size", val="9")
+                msp = etree.SubElement(m, f"{C}spPr")
+                msf = etree.SubElement(msp, f"{A}solidFill")
+                etree.SubElement(msf, f"{A}schemeClr", val=scol)
+                mln = etree.SubElement(msp, f"{A}ln", w="6350")
+                mlsf = etree.SubElement(mln, f"{A}solidFill")
+                etree.SubElement(mlsf, f"{A}schemeClr", val="lt1")
+
+                dLbls = ser.find(f"{C}dLbls")
+                if dLbls is not None:
+                    old_tx = dLbls.find(f"{C}txPr")
+                    if old_tx is not None:
+                        dLbls.remove(old_tx)
+                    insert_ordered(dLbls, make_txpr(1200, True, "dk1"), DLBLS_ORDER)
+
+    elif kind == "bubble":
+        bChart = plotArea.find(f"{C}bubbleChart")
+        if bChart is not None:
+            series_colors = chart_spec.get("series_colors", ["accent1", "accent2", "accent5", "accent3"])
+            for s_idx, ser in enumerate(bChart.findall(f"{C}ser")):
+                scol = series_colors[min(s_idx, len(series_colors) - 1)]
+                spPr = ser.find(f"{C}spPr")
+                if spPr is None:
+                    spPr = etree.Element(f"{C}spPr")
+                    insert_ordered(ser, spPr, SER_BUBBLE_ORDER)
+                else:
+                    spPr.clear()
+                sf = etree.SubElement(spPr, f"{A}solidFill")
+                sc_el = etree.SubElement(sf, f"{A}schemeClr", val=scol)
+                etree.SubElement(sc_el, f"{A}alpha", val="76000")
+                ln = etree.SubElement(spPr, f"{A}ln", w="9525")  # 0.75pt crisp outline
+                lsf = etree.SubElement(ln, f"{A}solidFill")
+                etree.SubElement(lsf, f"{A}schemeClr", val=scol)
+
+                b3d = ser.find(f"{C}bubble3D")
+                if b3d is None:
+                    insert_ordered(ser, etree.Element(f"{C}bubble3D", val="0"), SER_BUBBLE_ORDER)
+                else:
+                    b3d.set("val", "0")
+
+                dLbls = ser.find(f"{C}dLbls")
+                if dLbls is not None:
+                    old_tx = dLbls.find(f"{C}txPr")
+                    if old_tx is not None:
+                        dLbls.remove(old_tx)
+                    insert_ordered(dLbls, make_txpr(1200, True, "dk1"), DLBLS_ORDER)
 
     # Enforce strict OOXML CT_DLbl child ordering (idx must be first) on all <c:dLbl> nodes
     dlbl_rank = {tag: i for i, tag in enumerate(DLBL_ORDER)}
@@ -1543,9 +1672,44 @@ def polish_pptx(
                             if bento_effects and re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", name):
                                 apply_bento_subtle_effects(sp, is_dark_theme)
 
+                        if sp_name.startswith("DECO_PASTEL_"):
+                            prst = sp.find(f".//{A}prstGeom")
+                            if prst is not None:
+                                prst.set("prst", "roundRect")
+                                av = prst.find(f"{A}avLst")
+                                if av is None:
+                                    av = etree.SubElement(prst, f"{A}avLst")
+                                av.clear()
+                                etree.SubElement(av, f"{A}gd", name="adj", fmla="val 9000")
+                            if bento_effects and re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", name):
+                                apply_bento_subtle_effects(sp, is_dark_theme)
+
+                        if sp_name.startswith("DECO_PILL_"):
+                            prst = sp.find(f".//{A}prstGeom")
+                            if prst is not None:
+                                prst.set("prst", "roundRect")
+                                av = prst.find(f"{A}avLst")
+                                if av is None:
+                                    av = etree.SubElement(prst, f"{A}avLst")
+                                av.clear()
+                                etree.SubElement(av, f"{A}gd", name="adj", fmla="val 50000")
+
+                        if sp_name.startswith("DECO_TAPE_"):
+                            prst = sp.find(f".//{A}prstGeom")
+                            if prst is not None:
+                                prst.set("prst", "roundRect")
+                                av = prst.find(f"{A}avLst")
+                                if av is None:
+                                    av = etree.SubElement(prst, f"{A}avLst")
+                                av.clear()
+                                etree.SubElement(av, f"{A}gd", name="adj", fmla="val 12000")
+                            sf_tape = sp.find(f"{P}spPr/{A}solidFill/{A}schemeClr")
+                            if sf_tape is not None and sf_tape.find(f"{A}alpha") is None:
+                                etree.SubElement(sf_tape, f"{A}alpha", val="72000")
+
                         if sp_name.startswith("DECO_") and any(
                             k in sp_name
-                            for k in ("短块", "底色", "节点", "朱砂标", "短标", "框底", "色块", "点睛条", "硬阴影", "构成主块", "构成点睛块")
+                            for k in ("短块", "底色", "节点", "朱砂标", "短标", "框底", "色块", "点睛条", "硬阴影", "构成主块", "构成点睛块", "PILL_", "TAPE_")
                         ):
                             spPr = sp.find(f"{P}spPr")
                             if spPr is not None:

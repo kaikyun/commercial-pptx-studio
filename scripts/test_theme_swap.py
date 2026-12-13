@@ -20,14 +20,14 @@ A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 A = f"{{{A_NS}}}"
 
 SWAP_COLORS = {
-    "lt1": "FFF5FA",      # distinct soft pink-white (distinct from white/warm paper/cool gray)
+    "lt1": "E9D5FF",      # vivid pale lilac (distance >30 from white/cream/ivory/sky/sakura lt1)
     "dk1": "231942",      # deep indigo (distinct from black/charcoal dark backgrounds)
     "dk2": "3B0764",      # deep royal purple
-    "lt2": "F3E8FF",
+    "lt2": "DDD6FE",
     "accent1": "3B0764",
     "accent2": "CA8A04",  # distinct golden ochre
     "accent3": "581C87",
-    "accent4": "D8B4FE",
+    "accent4": "C084FC",
     "accent5": "0F766E",
     "accent6": "BE123C",
     "hlink": "3B0764",

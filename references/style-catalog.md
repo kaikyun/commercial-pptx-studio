@@ -1,22 +1,23 @@
-# 商用与艺术可编辑 PPTX 风格路由目录（23 套风格 × 5 套造型语法）
+# 商用与艺术可编辑 PPTX 风格路由目录（28 套风格 × 6 套造型语法）
 
-> **单一真相源**：全部 23 套风格的 12 槽位 OOXML 主题色 JSON、极性（`light`/`dark`）、造型语法（`grammar`）、`verify_deck.py` 校验键（`verify_grammar`）与版式映射表均统一维护于 **[registry/styles.json](../registry/styles.json)**，由 `compile_deck.js`、`master_grid_lib.js`、`art_master_lib.js` 与 `verify_deck.py --style-id` 直接读取，**不再在本文档重复抄写 23 组 JSON 色表**。
+> **单一真相源**：全部 28 套风格的 12 槽位 OOXML 主题色 JSON、极性（`light`/`dark`）、封面色调（`cover_tone`: `light`/`hero`）、造型语法（`grammar`）、`verify_deck.py` 校验键（`verify_grammar`）与版式映射表均统一维护于 **[registry/styles.json](../registry/styles.json)**，由 `compile_deck.js`、`master_grid_lib.js`、`art_master_lib.js` 与 `verify_deck.py --style-id` 直接读取，**不再在本文档重复抄写 28 组 JSON 色表**。
 >
-> **设计原则**：100% `schemeClr` 12 槽位主题色 + 开源可商用思源字体（`Source Han Serif CN` / `Source Han Sans CN`，仅 Regular/Bold）+ 5 套正交造型语法（`swiss_editorial` / `keynote_bento` / `brutalist_poster` / `tech_hud` / `gallery_art`）。部分风格审美原型参考自 MIT 协议仓库 `qybaihe/codex-ppt` 并针对纯原生可编辑 PPTX 完成去位图重构与 WCAG AA 对比度校准。
+> **设计原则**：100% `schemeClr` 12 槽位主题色 + 开源可商用思源字体（`Source Han Serif CN` / `Source Han Sans CN`，仅 Regular/Bold）+ 6 套正交造型语法（`swiss_editorial` / `keynote_bento` / `soft_pastel` / `brutalist_poster` / `tech_hud` / `gallery_art`）。部分风格审美原型参考自 MIT/Apache-2.0 协议仓库（`qybaihe/codex-ppt`、`hugohe3/ppt-master`、`nexu-io/open-design`、`Jane-xiaoer/paper-collage-ppt`）并针对纯原生可编辑 PPTX 完成去位图重构与 WCAG AA 对比度校准。
 
 ---
 
 ## 一、动态推荐原则（无固定默认皮肤）
 
-当用户未指定具体风格时，须根据其岗位/行业场景从 4 大派系中**动态挑选 3 个不同派系、明暗与造型语法有明显区分度的风格**供点选，**严禁无论什么场景都习惯性首推 `S02-A`**：
+当用户未指定具体风格时，须根据其岗位/行业场景从 5 大派系中**动态挑选 3 个不同派系、明暗与造型语法有明显区分度的风格**供点选，**严禁无论什么场景都习惯性首推 `S02-A`**：
 - 科技 / 产品 / SaaS / 运营复盘：优先推荐 `S05-L`（亮调 Bento）/ `S05`（暗调 Bento）/ `S07`（工业 HUD）；
+- 新媒体 / 小红书 / 辅导员 / 教育培训 / HR 文化 / 轻消费：优先推荐 `S15`（奶油马卡龙）/ `S16`（晴空樱花苏打）/ `S17`（暖橘元气糖）；
 - 路演 / 融资 / 高管与财务汇报：优先推荐 `S06`（深翠流金 Bento）/ `S08`（黑金静奢 Bento）/ `S02-B`（投行深翠杂志）；
 - 咨询 / 战略 / 经营复盘：优先推荐 `S04`（咨询极简）/ `S01`（瑞士克莱因蓝）/ `S02-A`（画廊冷灰钴蓝）；
-- 创意 / 营销 / 策展 / 作品集：优先推荐 `S09`（新粗野）/ `S10`（暗盒孟菲斯）/ `S13`（宋锦宣纸）/ `A01`–`A06`（艺术画册双引擎）。
+- 创意 / 营销 / 策展 / 作品集 / 绘本手作：优先推荐 `S09`（新粗野）/ `S10`（暗盒孟菲斯）/ `S13`（宋锦宣纸）/ `A01`–`A08`（艺术画册双引擎）。
 
 ---
 
-## 二、商业风格路由总览（`style_id`: `S01`–`S14`，版式 `L01`–`L13`）
+## 二、商业风格路由总览（`style_id`: `S01`–`S17`，版式 `L01`–`L13`）
 
 | `style_id` | 风格名称 | 派系 | 造型语法（`grammar`） | 极性 | 字体搭配（Major / Minor） | 最适岗位 / 场景 |
 | --- | --- | --- | --- | :---: | --- | --- |
@@ -37,12 +38,15 @@
 | **S12** | 冰川澄蓝 · 医疗与智慧教育 | 行业清爽 | `swiss_editorial` | 浅 | 思源黑体 / 思源黑体 | 医疗健康、学术答辩、智慧教育 |
 | **S13** | 宋锦宣纸 · 新中式东方人文 | 行业清爽 | `swiss_editorial` | 浅 | 思源宋体 / 思源黑体 | 文旅非遗、国风消费、茶酒品牌 |
 | **S14** | 北欧森系 · 可持续 ESG 自然风 | 行业清爽 | `swiss_editorial` | 浅 | 思源宋体 / 思源黑体 | ESG 报告、美妆/家居/食品、组织文化 |
+| **S15** | 奶油马卡龙 · 温柔粉彩手账 | 清新可爱 | `soft_pastel` | 浅（通体亮调） | 思源黑体 / 思源黑体 | 新媒体运营、小红书分享、生活方式品牌、HR 文化入职 |
+| **S16** | 晴空樱花苏打 · 日系清新粉彩 | 清新可爱 | `soft_pastel` | 浅（通体亮调） | 思源黑体 / 思源黑体 | 高校辅导员/评优、美妆母婴运营、教育培训课件、轻消费 |
+| **S17** | 暖橘元气糖 · 清新活力课堂 | 清新可爱 | `soft_pastel` | 浅（通体亮调） | 思源黑体 / 思源黑体 | 课程分享、门店零售培训、学生答辩、品牌活力复盘 |
 
 ---
 
-## 三、艺术画册双引擎目录（`style_id`: `A01`–`A06`，版式 `AL01`–`AL08`）
+## 三、艺术画册双引擎目录（`style_id`: `A01`–`A08`，版式 `AL01`–`AL08`）
 
-> 艺术轨在 `registry/styles.json` 中使用 **`AL01`–`AL08`** 作为版式 ID（与风格 ID `A01`–`A06` 严格解耦），复用 `scripts/art_master_lib.js` 与共享原语 `scripts/surface_primitives.js`；详细规范见 [art-engine-spec.md](./art-engine-spec.md)。
+> 艺术轨在 `registry/styles.json` 中使用 **`AL01`–`AL08`** 作为版式 ID（与风格 ID `A01`–`A08` 严格解耦），复用 `scripts/art_master_lib.js` 与共享原语 `scripts/surface_primitives.js`；详细规范见 [art-engine-spec.md](./art-engine-spec.md)。
 
 | `style_id` | 艺术风格名称 | 推荐引擎 | 造型语法（`grammar`） | 极性 | 字体搭配（Major / Minor） | 最适场景 |
 | --- | --- | --- | --- | :---: | --- | --- |
@@ -52,11 +56,13 @@
 | **A04** | 原研哉禅意画廊 · 极简光影留白 | 引擎 B（无文字艺术层） | `gallery_art` | 浅 | 思源宋体 / 思源黑体 | 空间设计、极简消费品、艺术展画册 |
 | **A05** | 印象派油画肌理 · 莫奈艺术画册 | 引擎 B（无文字艺术层） | `gallery_art` | 浅 | 思源宋体 / 思源黑体 | 美妆香氛、艺术教育、高端生活美学 |
 | **A06** | 暗房复古胶片 · 摄影画册 | 引擎 B（无文字艺术层） | `gallery_art` | 深 | 思源宋体 / 思源黑体 | 摄影作品集、影视/音乐企划、先锋品牌 |
+| **A07** | 手作剪纸拼贴 · 绘本纸艺画册 | 引擎 B（无文字艺术层） | `gallery_art` | 浅 | 思源宋体 / 思源黑体 | 文创品牌、绘本课程、节气活动、手作生活方式 |
+| **A08** | 晴空果冻黏土 · 3D 轻潮画册 | 引擎 B（无文字艺术层） | `gallery_art` | 浅 | 思源黑体 / 思源黑体 | 年轻消费发布、潮玩 IP 提案、小红书创意路演、校园社团 |
 
 ---
 
 ## 四、OOXML 12 槽位极性契约（详见 `registry/styles.json`）
 
 - `lt1` 主画布底色、`lt2` 次级层次卡片底色、`dk1` 主墨正文/标题色、`dk2` 浅色主题的深色英雄底/深色主题的卡片底；
-- `accent1` 图表与图解主系列色、`accent2` 唯一点睛色（商业轨全篇像素面积 ≤ 2.0%）、`accent3` 次要辅助灰、`accent4` 极细分割线/边框、`accent5` 上涨语义绿、`accent6` 下跌语义红、`hlink`/`folHlink` 链接色。
-- 调用方式：直接传 `style_id` 给 `compile_deck.js` 或 `verify_deck.py --style-id <S01..S14|A01..A06>`，无需手抄十六进制色表。
+- `accent1` 图表与图解主系列色、`accent2` 唯一点睛色（商业轨全篇像素面积 ≤ 2.0%，`soft_pastel` ≤ 3.5%，`brutalist` ≤ 4.0%）、`accent3` 次要辅助灰、`accent4` 极细分割线/边框、`accent5` 上涨语义绿、`accent6` 下跌语义红、`hlink`/`folHlink` 链接色。
+- 调用方式：直接传 `style_id` 给 `compile_deck.js` 或 `verify_deck.py --style-id <S01..S17|A01..A08>`，无需手抄十六进制色表。

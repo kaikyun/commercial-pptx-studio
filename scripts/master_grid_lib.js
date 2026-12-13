@@ -48,6 +48,8 @@ const {
   drawWaterfallBridge,
   drawMatrix2x2,
   drawPyramidModel,
+  drawGanttTimeline,
+  drawNineBoxGrid,
 } = require("./diagram_atoms.js");
 const { ICON_NAMES, addIcon, listIcons } = require("./icon_registry.js");
 const {
@@ -1732,6 +1734,8 @@ module.exports = {
   drawWaterfallBridge,
   drawMatrix2x2,
   drawPyramidModel,
+  drawGanttTimeline,
+  drawNineBoxGrid,
   ICON_NAMES,
   addIcon,
   listIcons,

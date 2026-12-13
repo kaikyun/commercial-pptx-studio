@@ -17,6 +17,10 @@ const {
   resolvePolaritySlots,
   bentoCardMasterObj,
   bentoAccentBarMasterObj,
+  pastelCardMasterObj,
+  pastelPillAccentMasterObj,
+  pastelDotMasterObj,
+  pastelTapeMasterObj,
   brutalistHardShadowCardMasterObjs,
   brutalistColorBandMasterObj,
   hudPanelMasterObjs,
@@ -42,6 +46,7 @@ function defineGrammarMasters(pres, C, opts) {
 
   const pol = resolvePolaritySlots(C, resolvedTheme, coverTone);
   const isBento = grammar === "keynote_bento";
+  const isPastel = grammar === "soft_pastel";
   const isBrutal = grammar === "brutalist_poster";
   const isHud = grammar === "tech_hud";
 
@@ -59,6 +64,21 @@ function defineGrammarMasters(pres, C, opts) {
           borderSlot: extra.borderSlot || pol.hairline,
           borderPt: extra.borderPt || 0.75,
           rectRadius: extra.rectRadius || 0.12,
+        }),
+      ];
+    }
+    if (isPastel) {
+      return [
+        pastelCardMasterObj(C, {
+          name: `DECO_PASTEL_${namePrefix}`,
+          x,
+          y,
+          w,
+          h,
+          fillSlot: extra.fillSlot || pol.cardBg,
+          borderSlot: extra.borderSlot || pol.hairline,
+          borderPt: extra.borderPt || 1.0,
+          rectRadius: extra.rectRadius || 0.24,
         }),
       ];
     }
@@ -127,6 +147,24 @@ function defineGrammarMasters(pres, C, opts) {
           fillSlot: C.accent2,
         })
       );
+    } else if (isPastel) {
+      objs.push(
+        pastelPillAccentMasterObj(C, {
+          name: "DECO_PILL_页眉胶囊",
+          x: 0.58,
+          y: 0.46,
+          w: 0.36,
+          h: 0.14,
+          fillSlot: C.accent2,
+        }),
+        pastelDotMasterObj(C, {
+          name: "DECO_节点_页眉圆点",
+          x: 1.0,
+          y: 0.47,
+          size: 0.12,
+          fillSlot: C.accent1,
+        })
+      );
     }
 
     objs.push({
@@ -134,7 +172,7 @@ function defineGrammarMasters(pres, C, opts) {
         options: {
           name: "PH_眉标",
           type: "body",
-          x: isBento ? 0.92 : isBrutal ? 0.82 : 0.58,
+          x: isPastel ? 1.22 : isBento ? 0.92 : isBrutal ? 0.82 : 0.58,
           y: 0.42,
           w: 7.5,
           h: 0.3,
@@ -280,6 +318,52 @@ function defineGrammarMasters(pres, C, opts) {
         },
       });
     }
+  } else if (isPastel) {
+    l01Objs.push(
+      ...card("封面主卡", 0.58, 0.56, 7.9, 6.18, {
+        fillSlot: pol.heroCardBg,
+        borderSlot: pol.hairline,
+        rectRadius: 0.26,
+      }),
+      ...card("封面右卡", 8.76, 0.56, 4.0, 6.18, {
+        fillSlot: pol.pageBg,
+        borderSlot: pol.hairline,
+        rectRadius: 0.26,
+      }),
+      pastelTapeMasterObj(C, {
+        name: "DECO_TAPE_封面胶带",
+        x: 10.12,
+        y: 0.46,
+        w: 1.28,
+        h: 0.2,
+        fillSlot: C.accent4,
+      }),
+      pastelPillAccentMasterObj(C, {
+        name: "DECO_PILL_封面胶囊",
+        x: 1.02,
+        y: 2.34,
+        w: 0.72,
+        h: 0.14,
+        fillSlot: C.accent2,
+      }),
+      pastelDotMasterObj(C, {
+        name: "DECO_节点_封面圆点",
+        x: 1.84,
+        y: 2.35,
+        size: 0.12,
+        fillSlot: C.accent1,
+      }),
+      {
+        line: {
+          objectName: "DECO_封面右卡分割线",
+          x: 9.18,
+          y: 4.92,
+          w: 3.16,
+          h: 0,
+          line: { color: pol.hairline, width: 0.75 },
+        },
+      }
+    );
   } else if (isBrutal) {
     l01Objs.push(
       brutalistColorBandMasterObj(C, {
@@ -542,8 +626,20 @@ function defineGrammarMasters(pres, C, opts) {
     ...contentChrome(),
     ...card("章节号卡", 0.58, 1.88, 4.42, 4.62),
     ...card("章节题卡", 5.32, 1.88, 7.43, 4.62, {
-      fillSlot: isBrutal ? pol.pageBg : pol.cardBg,
+      fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg,
     }),
+    ...(isPastel
+      ? [
+          pastelTapeMasterObj(C, {
+            name: "DECO_TAPE_章节胶带",
+            x: 2.18,
+            y: 1.78,
+            w: 1.2,
+            h: 0.2,
+            fillSlot: C.accent4,
+          }),
+        ]
+      : []),
     {
       placeholder: {
         options: {
@@ -629,6 +725,24 @@ function defineGrammarMasters(pres, C, opts) {
             w: 0.8,
             h: 0.08,
             fillSlot: C.accent2,
+          }),
+        ]
+      : isPastel
+      ? [
+          pastelPillAccentMasterObj(C, {
+            name: "DECO_PILL_主KPI顶条",
+            x: 0.92,
+            y: 2.26,
+            w: 0.64,
+            h: 0.12,
+            fillSlot: C.accent2,
+          }),
+          pastelDotMasterObj(C, {
+            name: "DECO_节点_主KPI圆点",
+            x: 1.66,
+            y: 2.27,
+            size: 0.1,
+            fillSlot: C.accent1,
           }),
         ]
       : []),
@@ -797,7 +911,7 @@ function defineGrammarMasters(pres, C, opts) {
       ...contentChrome(),
       contentTitlePh(10.6),
       ...card("单图左卡", 0.58, 2.02, 4.18, 4.62),
-      ...card("单图右卡", 5.06, 2.02, 7.69, 4.62, { fillSlot: isBrutal ? pol.pageBg : pol.cardBg }),
+      ...card("单图右卡", 5.06, 2.02, 7.69, 4.62, { fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg }),
       {
         placeholder: {
           options: {
@@ -871,8 +985,8 @@ function defineGrammarMasters(pres, C, opts) {
     objects: [
       ...contentChrome(),
       contentTitlePh(10.6),
-      ...card("双图左卡", 0.58, 2.02, 5.94, 4.62, { fillSlot: isBrutal ? pol.pageBg : pol.cardBg }),
-      ...card("双图右卡", 6.81, 2.02, 5.94, 4.62, { fillSlot: isBrutal ? pol.pageBg : pol.cardBg }),
+      ...card("双图左卡", 0.58, 2.02, 5.94, 4.62, { fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg }),
+      ...card("双图右卡", 6.81, 2.02, 5.94, 4.62, { fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg }),
       {
         placeholder: {
           options: {
@@ -1105,7 +1219,7 @@ function defineGrammarMasters(pres, C, opts) {
       ...contentChrome(),
       contentTitlePh(10.6),
       ...card("表格左卡", 0.58, 2.02, 3.84, 4.62),
-      ...card("表格右卡", 4.72, 2.02, 8.03, 4.62, { fillSlot: isBrutal ? pol.pageBg : pol.cardBg }),
+      ...card("表格右卡", 4.72, 2.02, 8.03, 4.62, { fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg }),
       {
         placeholder: {
           options: {
@@ -1188,6 +1302,29 @@ function defineGrammarMasters(pres, C, opts) {
         w: 0.72,
         h: 0.08,
         fillSlot: C.accent2,
+      })
+    );
+  } else if (isPastel) {
+    l10Objs.push(
+      ...card("封底主卡", 0.58, 0.56, 12.17, 6.18, {
+        fillSlot: pol.heroCardBg,
+        borderSlot: pol.hairline,
+        rectRadius: 0.26,
+      }),
+      pastelPillAccentMasterObj(C, {
+        name: "DECO_PILL_封底胶囊",
+        x: 1.06,
+        y: 4.56,
+        w: 0.72,
+        h: 0.14,
+        fillSlot: C.accent2,
+      }),
+      pastelDotMasterObj(C, {
+        name: "DECO_节点_封底圆点",
+        x: 1.88,
+        y: 4.57,
+        size: 0.12,
+        fillSlot: C.accent1,
       })
     );
   } else if (isBrutal) {
@@ -1316,7 +1453,7 @@ function defineGrammarMasters(pres, C, opts) {
     ...contentChrome(),
     contentTitlePh(10.6),
     ...card("要点左卡", 0.58, 2.02, 4.18, 4.62),
-    ...card("要点右卡", 5.06, 2.02, 7.69, 4.62, { fillSlot: isBrutal ? pol.pageBg : pol.cardBg }),
+    ...card("要点右卡", 5.06, 2.02, 7.69, 4.62, { fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg }),
     {
       placeholder: {
         options: {
@@ -1415,7 +1552,7 @@ function defineGrammarMasters(pres, C, opts) {
   const l12Objs = [
     ...contentChrome(),
     contentTitlePh(10.6),
-    ...card("趋势图卡", 0.58, 1.98, 12.17, 3.06, { fillSlot: isBrutal ? pol.pageBg : pol.cardBg }),
+    ...card("趋势图卡", 0.58, 1.98, 12.17, 3.06, { fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg }),
   ];
   for (let i = 1; i <= 3; i++) {
     const cx = Number((0.58 + (i - 1) * 4.14).toFixed(3));
@@ -1480,7 +1617,7 @@ function defineGrammarMasters(pres, C, opts) {
     objects: [
       ...contentChrome(),
       contentTitlePh(10.6),
-      ...card("图解画布", 0.58, 1.98, 12.17, 3.84, { fillSlot: isBrutal ? pol.pageBg : pol.cardBg }),
+      ...card("图解画布", 0.58, 1.98, 12.17, 3.84, { fillSlot: isBrutal || isPastel ? pol.pageBg : pol.cardBg }),
       ...card("图解结论", 0.58, 5.98, 12.17, 0.68),
       {
         placeholder: {
