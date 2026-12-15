@@ -1,8 +1,8 @@
-# 商用与艺术可编辑 PPTX 风格路由目录（28 套风格 × 6 套造型语法）
+# 商用与艺术可编辑 PPTX 风格路由目录（30 套风格 × 6 套造型语法）
 
-> **单一真相源**：全部 28 套风格的 12 槽位 OOXML 主题色 JSON、极性（`light`/`dark`）、封面色调（`cover_tone`: `light`/`hero`）、造型语法（`grammar`）、`verify_deck.py` 校验键（`verify_grammar`）与版式映射表均统一维护于 **[registry/styles.json](../registry/styles.json)**，由 `compile_deck.js`、`master_grid_lib.js`、`art_master_lib.js` 与 `verify_deck.py --style-id` 直接读取，**不再在本文档重复抄写 28 组 JSON 色表**。
+> **单一真相源**：全部 30 套风格的 12 槽位 OOXML 主题色 JSON、极性（`light`/`dark`）、封面色调（`cover_tone`: `light`/`hero`）、造型语法（`grammar`）、`verify_deck.py` 校验键（`verify_grammar`）与版式映射表均统一维护于 **[registry/styles.json](../registry/styles.json)**，由 `compile_deck.js`、`master_grid_lib.js`、`art_master_lib.js` 与 `verify_deck.py --style-id` 直接读取，**不再在本文档重复抄写 30 组 JSON 色表**。
 >
-> **设计原则**：100% `schemeClr` 12 槽位主题色 + 开源可商用思源字体（`Source Han Serif CN` / `Source Han Sans CN`，仅 Regular/Bold）+ 6 套正交造型语法（`swiss_editorial` / `keynote_bento` / `soft_pastel` / `brutalist_poster` / `tech_hud` / `gallery_art`）。部分风格审美原型参考自 MIT/Apache-2.0 协议仓库（`qybaihe/codex-ppt`、`hugohe3/ppt-master`、`nexu-io/open-design`、`Jane-xiaoer/paper-collage-ppt`）并针对纯原生可编辑 PPTX 完成去位图重构与 WCAG AA 对比度校准。
+> **设计原则**：100% `schemeClr` 12 槽位主题色 + 开源可商用字体（默认 `Source Han Serif CN` / `Source Han Sans CN`，可选扩展 `Maple Mono CN` / `Mona Sans` / `Departure Mono`，仅 Regular/Bold）+ 6 套正交造型语法（`swiss_editorial` / `keynote_bento` / `soft_pastel` / `brutalist_poster` / `tech_hud` / `gallery_art`）。部分风格审美原型参考自 MIT/Apache-2.0 协议仓库（`qybaihe/codex-ppt`、`hugohe3/ppt-master`、`nexu-io/open-design`、`Jane-xiaoer/paper-collage-ppt`、`kepano/flexoki`）并针对纯原生可编辑 PPTX 完成去位图重构与 WCAG AA 对比度校准。
 
 ---
 
@@ -25,6 +25,8 @@
 | **S02-A** | 画廊冷灰钴蓝 · 独立杂志极简 | 商业极简 | `swiss_editorial` | 浅 | 思源宋体 / 思源黑体 | 年终总结、经营复盘、品牌白皮书 |
 | **S02-B** | 投行深翠暖铜 · 金融年报杂志 | 商业极简 | `swiss_editorial` | 浅 | 思源宋体 / 思源黑体 | 金融年报、高管汇报、投资复盘 |
 | **S02-C** | 暖纸朱砂 · 经典 Monocle 杂志 | 商业极简 | `swiss_editorial` | 浅 | 思源宋体 / 思源黑体 | 消费零售复盘、品牌叙事、年度总结 |
+| **S02-D** | Flexoki 暖纸墨韵 · 纸墨编辑极简 | 商业极简 | `swiss_editorial` | 浅 | 思源宋体 / 思源黑体 | 知识研究、产品复盘、出版策展、年度总结 |
+| **S02-E** | Flexoki 暗夜墨纸 · 低对比眩光极简 | 商业极简 | `swiss_editorial` | 深 | 思源宋体 / 思源黑体 | AI 工程汇报、夜间演示、研发复盘 |
 | **S03** | 东方留白 · 原研哉“空”之美学 | 商业极简 | `swiss_editorial` | 浅 | 思源宋体 / 思源黑体 | 消费美学、建筑空间、高管思辨 |
 | **S04** | 麦肯锡 / BCG 顶级咨询极简 | 商业极简 | `swiss_editorial` | 浅 | 思源黑体 / 思源黑体 | 战略咨询、投行研报、商业计划书 |
 | **S05** | 暗调旗舰 · Apple Keynote Bento | 苹果科技旗舰 | `keynote_bento` | 深 | 思源黑体 / 思源黑体 | 新品发布、SaaS 路演、AI 技术大会、运营复盘 |
@@ -66,3 +68,27 @@
 - `lt1` 主画布底色、`lt2` 次级层次卡片底色、`dk1` 主墨正文/标题色、`dk2` 浅色主题的深色英雄底/深色主题的卡片底；
 - `accent1` 图表与图解主系列色、`accent2` 唯一点睛色（商业轨全篇像素面积 ≤ 2.0%，`soft_pastel` ≤ 3.5%，`brutalist` ≤ 4.0%）、`accent3` 次要辅助灰、`accent4` 极细分割线/边框、`accent5` 上涨语义绿、`accent6` 下跌语义红、`hlink`/`folHlink` 链接色。
 - 调用方式：直接传 `style_id` 给 `compile_deck.js` 或 `verify_deck.py --style-id <S01..S17|A01..A08>`，无需手抄十六进制色表。
+
+---
+
+## 五、扩展开源商用字体指南（通过 `spec.fonts` 按需覆写）
+
+除默认必选的 **思源宋体 CN / 思源黑体 CN**（SIL OFL 1.1）外，已在 `font_metrics.json`、`extract_brand_profile.py` 与 `verify_deck.py`（`V03`）注册以下 3 款精选开源字体（声明式编译时可通过 `deck_spec.json` 顶层 `fonts: { headFontFace, bodyFontFace }` 指定）：
+
+| 字体名（Family） | 协议 | 特性与适用场景 | 推荐搭配风格 | 官方仓库 |
+| --- | --- | --- | --- | --- |
+| **Maple Mono CN** | SIL OFL 1.1 | 原生含中文字形的等宽圆角字体，极适合技术参数、指标标签、代码块与工业 HUD 界面 | `S07`（注册表预留 `accentFontFace` 字段，目前需通过 `spec.fonts` 显式启用）、`S05` | `subframe7536/maple-font` |
+| **Mona Sans** | SIL OFL 1.1 | GitHub 官方可变宽现代无衬线体（静态 Regular/Bold），大数字 KPI 与英文主标极具张力（中文自动回退思源黑体） | `S01`、`S04`、`S05-L` | `github/mona-sans` |
+| **Departure Mono** | **MIT License** | 复古像素等宽体，适合极客实验、版本标签、潮玩/先锋视觉编号（仅用于英数字标） | `S09`、`S10`、`A03` | `rektdeckard/departure-mono` |
+
+---
+
+## 六、场景 → 风格 / 版式 / 图解映射速查表（吸收自 `ui-ux-pro-max-skill`）
+
+| 汇报/商品场景 | 叙事弧线 | 推荐风格（3 派系择一） | 高频关键版式与图解原子 |
+| --- | --- | --- | --- |
+| **融资路演 / 商业计划书** | 痛点 → 破局 → 增长证据 → 团队与募资 | `S06` / `S05` / `S04` | `L04` KPI + `L12` 趋势 + `funnel` 转化漏斗 + `L08` 路线图 |
+| **SaaS / 互联网年度复盘** | 业绩总账 → 增长归因 → 短板 → 明年盘子 | `S02-D` / `S01` / `S05-L` | `L04` + `L05`/`L12` + `waterfall` 方差桥 + `L07` 归因矩阵 |
+| **AI / 工业硬科技汇报** | 技术路线 → 系统架构 → 交付里程碑 → 风险 | `S07` / `S02-E` / `S05` | `L13` (`link`/`swimlane`/`gantt`) + `L06` 双图对比 |
+| **HR / 组织文化 / 教培运营** | 人才盘点 → 培养闭环 → 组织机制 | `S15` / `S16` / `S02-A` | `L13` (`nine_box`/`cycle`/`parent`) + `L11` 能力要点 |
+| **品牌策展 / 消费美学画册** | 意象定调 → 材质/产品叙事 → 系列延展 | `A01` / `A04` / `S03` | `AL01`–`AL08` 画廊版式 + 留白 ≥ 55% |

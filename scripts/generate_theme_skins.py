@@ -84,6 +84,22 @@ DEFAULT_SKINS = {
             "accent5": "1A6E4D", "accent6": "B52F2F", "hlink": "B84B0E", "folHlink": "66574C",
         },
     },
+    "Flexoki暖纸": {
+        "scheme_name": "FlexokiPaperInk",
+        "colors": {
+            "lt1": "FFFCF0", "dk1": "100F0F", "dk2": "1C1B1A", "lt2": "F2F0E5",
+            "accent1": "205EA6", "accent2": "BC5215", "accent3": "575653", "accent4": "CECDC3",
+            "accent5": "536907", "accent6": "AF3029", "hlink": "205EA6", "folHlink": "575653",
+        },
+    },
+    "Flexoki暗夜": {
+        "scheme_name": "FlexokiNightInk",
+        "colors": {
+            "lt1": "100F0F", "dk1": "FFFCF0", "dk2": "1C1B1A", "lt2": "282726",
+            "accent1": "66A0C8", "accent2": "DA702C", "accent3": "9F9D96", "accent4": "403E3C",
+            "accent5": "879A39", "accent6": "E8705F", "hlink": "66A0C8", "folHlink": "9F9D96",
+        },
+    },
 }
 
 

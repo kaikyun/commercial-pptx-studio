@@ -22,7 +22,7 @@ description: >-
 ## 0. 全局铁律（不可违背）
 
 1. **两条商业底线**：
-   - **商用合规**：仅用开源可商用字体（思源宋体 CN / 思源黑体 CN，SIL OFL 1.1）；**所有数据、案例与品牌名 100% 虚构**，严禁真实公司名、商标、Logo、受版权保护 IP 或真实业绩。使用引擎 B 的无文字 AI 艺术图层时，须在交付说明中透明标注底图来源且支持买家一键替换。
+   - **商用合规**：仅用开源可商用字体（必选：思源宋体 CN / 思源黑体 CN〔SIL OFL 1.1〕；可选扩展：`Maple Mono CN` / `Mona Sans`〔OFL 1.1〕、`Departure Mono`〔MIT〕）；**所有数据、案例与品牌名 100% 虚构**，严禁真实公司名、商标、Logo、受版权保护 IP 或真实业绩。使用引擎 B 的无文字 AI 艺术图层时，须在交付说明中透明标注底图来源且支持买家一键替换；使用内置 Fluent Emoji 3D 贴纸（MIT）或 Tabler 矢量图标（MIT）时，交付包必须附带对应 MIT 声明。
    - **买家真可编辑**：全篇基于**命名中文母版版式 + 语义 `PH_*` 占位符 + 100% `schemeClr` 主题色槽 + 原生可编辑文字/图表/表格/独立可替换图片层**，绝不把整页压成单张图片。
 2. **禁止编造与越权**：不编造算术、出处或未执行的检查；**真实 PowerPoint / WPS 打开与缺字回退测试须由用户完成，AI 严禁宣称已代测**。
 3. **字号与版本红线**：全篇任何文字（含页码、图表轴/标签、表头、图注）**不得小于 `12pt`**（溢文只能精简文案）；每次修改必须按递增版本号（`v1` → `v2` → `v3`…）另存，**永不覆盖旧版**。
@@ -90,8 +90,8 @@ description: >-
 
 2. **S1 主动展示全量风格与皮肤菜单 → `【门禁 1：确认风格、引擎与版面参数】`**：
    - 查阅 [style-catalog.md](./references/style-catalog.md)、[anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md) 与 [art-engine-spec.md](./references/art-engine-spec.md)；
-   - **主动呈现完整可选菜单 + 按场景动态推荐 3 个不同派系（严禁只丢 2–3 个简单商务皮肤，也严禁每次习惯性首推 `S02-A`）**：无论用户是否已初步提到风格，均须在门禁 1 中按 **5 大派系**清晰列出全部 28 套可落地风格与皮肤供点选；若用户未指定风格，须结合其岗位/行业场景从**不同派系**动态挑出 **3 个气质差异明显的推荐项**并简述理由（用户已指定风格时，标出对应风格并附 2 个同赛道备选皮肤）：
-     1. **商业极简 / 杂志与咨询系**：`S01` 瑞士克莱因蓝、`S02-A` 画廊冷灰钴蓝、`S02-B` 投行深翠暖铜、`S02-C` 暖纸朱砂杂志、`S03` 东方留白、`S04` 麦肯锡咨询极简；
+    - **主动呈现完整可选菜单 + 按场景动态推荐 3 个不同派系（严禁只丢 2–3 个简单商务皮肤，也严禁每次习惯性首推 `S02-A`）**：无论用户是否已初步提到风格，均须在门禁 1 中按 **5 大派系**清晰列出全部 30 套可落地风格与皮肤供点选；若用户未指定风格，须结合其岗位/行业场景从**不同派系**动态挑出 **3 个气质差异明显的推荐项**并简述理由（用户已指定风格时，标出对应风格并附 2 个同赛道备选皮肤）：
+      1. **商业极简 / 杂志与咨询系**：`S01` 瑞士克莱因蓝、`S02-A` 画廊冷灰钴蓝、`S02-B` 投行深翠暖铜、`S02-C` 暖纸朱砂杂志、`S02-D` Flexoki 暖纸墨韵、`S02-E` Flexoki 暗夜墨纸、`S03` 东方留白、`S04` 麦肯锡咨询极简；
      2. **苹果设计风 / 科技旗舰系**：`S05` 暗调 Apple Keynote Bento、`S05-L` 亮调苹果极简产品发布 Bento（通体亮白封面/封底）、`S06` 深翠流金路演、`S07` 工业钴蓝 HUD、`S08` 黑金静奢峰会；
      3. **清新可爱 / 粉彩手账系（`soft_pastel`，可选叠加无字可爱贴纸槽）**：`S15` 奶油马卡龙、`S16` 晴空樱花苏打、`S17` 暖橘元气糖；
      4. **先锋几何 / 行业清爽系**：`S09` 新粗野先锋海报、`S10` 暗盒孟菲斯波普、`S11` 包豪斯原色构成、`S12` 冰川澄蓝医疗教育、`S13` 宋锦宣纸国风、`S14` 北欧森系 ESG；
@@ -115,21 +115,21 @@ description: >-
 5. **S2.1 匹配角色/项目卡 → `【门禁 4：确认角色/项目卡】`（选项 A 硬暂停 / 选项 B 自动自检放行）**：
    - 在已锁定风格调性与内容轨道的前提下，生成虚构角色/项目卡（`data_report` 含岗位、行业、体量、团队、汇报对象、核心 3 指标；`visual_art` / `hybrid` 含品牌/策展/作品集定位、受众、美学意象与叙事主线）+ 一句话复述。
 6. **S2.2 生成带版式映射的模块清单与逐页大纲 → `【门禁 5：确认模块清单与逐页大纲】`（选项 A 硬暂停 / 选项 B 自动自检放行）**：
-   - 直接基于阶段 1 已锁定的可用母版版式与单页容量规划全篇模块结构与逐页版式映射（商业轨道必含「问题与短板」页，相邻数据页主动错开构图、并行条目不用 `01/02` 假序号；原生 Excel 图表支持 `bar` / `hbar` / `stacked_100` / `combo` / `line` / `doughnut` / `radar` / `scatter` / `bubble` 共 9 种；若包含 `L13_逻辑图解` 页，须在逐页映射表中明确标出所选**图解原子类型**：`order` 流程 / `link` 因果 / `parent` 拆解树 / `membership` 归属 / `contrast` 对比 / `overlap` 协同 / `waterfall` 瀑布桥图 / `matrix_2x2` 战略四象限 / `pyramid` 金字塔模型 / `gantt` 项目甘特图 / `nine_box` 人才盘点九宫格，方便用户核对调整；艺术轨道规划视觉叙事节拍表，不强塞表格/KPI）。
+   - 直接基于阶段 1 已锁定的可用母版版式与单页容量规划全篇模块结构与逐页版式映射（商业轨道必含「问题与短板」页，相邻数据页主动错开构图、并行条目不用 `01/02` 假序号；原生 Excel 图表支持 `bar` / `hbar` / `stacked_100` / `combo` / `line` / `doughnut` / `radar` / `scatter` / `bubble` 共 9 种；若包含 `L13_逻辑图解` 页，须在逐页映射表中明确标出所选**图解原子类型**：`order` 流程 / `link` 因果 / `parent` 拆解树 / `membership` 归属 / `contrast` 对比 / `overlap` 协同 / `waterfall` 瀑布桥图 / `matrix_2x2` 战略四象限 / `pyramid` 金字塔模型 / `gantt` 项目甘特图 / `nine_box` 人才盘点九宫格 / `funnel` 转化漏斗 / `cycle` 飞轮闭环 / `swimlane` 跨角色泳道，方便用户核对调整；艺术轨道规划视觉叙事节拍表，不强塞表格/KPI）。
 
 ### 阶段 3：按已锁定大纲精准生成底稿与逐页文案（生成即适配）
 
 7. **S3 按大纲与版面容量生成底稿与逐页内容 → `【门禁 6：确认底稿与逐页内容】`（选项 A 硬暂停 / 选项 B 自动自检放行）**：
    - 若用户提供了原始业务文档（`.docx` / `.xlsx` / `.csv` / `.pdf` / `.pptx` / `.md`），先运行 [scripts/ingest_source.py](./scripts/ingest_source.py) `<文件或目录> --out source_brief.md --status-json ingest_status.json` 统一提取为结构化 Markdown 底稿（零 AGPL 依赖；**退出码语义**：`0` = 完整提取，`2` = 存在单文件解析失败，`3` = 触发 CSV/Excel/字符上限截断；非 `0` 时 `source_brief.md` 仍会写出部分内容，须先核对 `ingest_status.json` 确认未漏关键数据或调大 `--max-chars` / 显式传 `--allow-partial` 后再进入底稿映射），再做脱敏与大纲映射。
    - 严格按已锁定版式与字数上限产出内容，避免冗余或溢文：
-     - `data_report`：仅针对大纲用得到的指标/图表生成 100% 虚构数据底稿 + **闭环算术验算表** + 逐页草稿（结论式标题 ≤18 字、正文 ≤5 条且每条 ≤25 字、涨跌必带 `▲/▼` 与 `+/−`；逻辑图解页按需选用 `L13_逻辑图解` + 11 种原生图解原子 `order`/`link`/`parent`/`membership`/`contrast`/`overlap`/`waterfall`/`matrix_2x2`/`pyramid`/`gantt`/`nine_box`；每页规划简短「汇报话术示例 + 买家修改提示」写入原生演讲者备注）。
+     - `data_report`：仅针对大纲用得到的指标/图表生成 100% 虚构数据底稿 + **闭环算术验算表** + 逐页草稿（结论式标题 ≤18 字、正文 ≤5 条且每条 ≤25 字、涨跌必带 `▲/▼` 与 `+/−`；逻辑图解页按需选用 `L13_逻辑图解` + 14 种原生图解原子 `order`/`link`/`parent`/`membership`/`contrast`/`overlap`/`waterfall`/`matrix_2x2`/`pyramid`/`gantt`/`nine_box`/`funnel`/`cycle`/`swimlane`；每页规划简短「汇报话术示例 + 买家修改提示」写入原生演讲者备注）。
      - `visual_art`：产出**视觉意象分镜稿 + 克制画廊文案**（每页极简金句/短段落 + 材质/作品图注 + 引擎 B 逐页无文字艺术层画面脚本与负空间安全区定义）。
      - `hybrid`：视觉页走分镜稿，仅对穿插的数据页做算术闭环验算。
 
 ### 阶段 4：全篇构建、OOXML 精修与自动/视觉全检
 
 8. **S4 全篇生成、OOXML 精修与自动/视觉全检**（AI 自动执行）：
-   - 严格沿用门禁 2 已定调的单页样版母版与引擎直接生成全篇 `v1.pptx`（**首选声明式编译**：输出 ~220 行 `deck_spec.json`〔显式指定 `style_id` 与 `layout_id`：`L01`–`L13` 或艺术轨 `AL01`–`AL08`〕，调用 [scripts/compile_deck.js](./scripts/compile_deck.js) `--polish` 一次完成 6 造型语法母版编译 + 单遍主题精修；底层基于 [registry/styles.json](./registry/styles.json)、共享原语 [surface_primitives.js](./scripts/surface_primitives.js)、[grammar_masters.js](./scripts/grammar_masters.js)、[master_grid_lib.js](./scripts/master_grid_lib.js) 与 [art_master_lib.js](./scripts/art_master_lib.js)，内置 11 种原生图解原子 [diagram_atoms.js](./scripts/diagram_atoms.js)、矢量图标 [icon_registry.js](./scripts/icon_registry.js) 及 `addSlideNotes()` 演讲者备注；引擎 B 须按 [art-engine-spec.md](./references/art-engine-spec.md) 先顺序生成无文字艺术层并看图确认 0 伪字后再嵌入）。
+   - 严格沿用门禁 2 已定调的单页样版母版与引擎直接生成全篇 `v1.pptx`（**首选声明式编译**：输出 ~220 行 `deck_spec.json`〔显式指定 `style_id` 与 `layout_id`：`L01`–`L13` 或艺术轨 `AL01`–`AL08`，支持 `fonts` 覆盖扩展开源字体及 `sticker: "fluent:<slug>"` 调用 23 枚 Fluent 3D 透明贴纸〕，调用 [scripts/compile_deck.js](./scripts/compile_deck.js) `--polish` 一次完成 6 造型语法母版编译 + 单遍主题精修；底层基于 [registry/styles.json](./registry/styles.json)、共享原语 [surface_primitives.js](./scripts/surface_primitives.js)、[grammar_masters.js](./scripts/grammar_masters.js)、[master_grid_lib.js](./scripts/master_grid_lib.js) 与 [art_master_lib.js](./scripts/art_master_lib.js)，内置 14 种原生图解原子 [diagram_atoms.js](./scripts/diagram_atoms.js)、矢量图标 [icon_registry.js](./scripts/icon_registry.js) 及 `addSlideNotes()` 演讲者备注；引擎 B 须按 [art-engine-spec.md](./references/art-engine-spec.md) 先顺序生成无文字艺术层并看图确认 0 伪字后再嵌入）。
    - 依次调用内嵌引擎与精修/校验脚本：
      1. **单遍主题注入与 OOXML 精修**：[scripts/polish_ooxml.py](./scripts/polish_ooxml.py)（传入 `--theme <theme.json>` 单遍内存完成 5 项快速失败校验 + 12 槽位主题注入 + `theme1.xml` `latin`/`ea`/`Hans`/`Hant` 字体绑定 + 清空 `pitchFamily`/`charset` + 自动去重多 run 段落 `<a:pPr>` 并置首 + 全量 `srgbClr→schemeClr`（含 `notesSlides`）+ `≥12pt` 兜底 + 传播 `PH_*` 占位符名 + 图表去噪与 XSD 严序 + 剥离遮挡占位符与空 ZIP 目录；按需附加 `--transition fade|morph|push` 与 `--animate fade_in`；使用 `compile_deck.js --polish` 时自动联动执行；详见 [ooxml-pitfalls.md](./references/ooxml-pitfalls.md)）
      2. **渲染前强制早检（必跑，先拦截结构与孤字隐患再渲染）**：
@@ -162,7 +162,7 @@ description: >-
 10. **S5.2 终稿结项：自动整理交付包并弹出 macOS 系统保存窗口**：
     - **触发条件（严禁提前触发）**：**仅限**在用户明确回复确认最终成品通过、且明确表示结束项目（如「确认通过，结束项目」）后触发；未收到明确结项指令前严禁拉起保存窗口。
       > **与选项 B 衔接规则**：选项 B 自动在工作区完成成品交付与临时产物清理，但严禁提前弹窗；仍须等待用户明确回复确认最终成品通过且结束项目后，才触发 `S5.2` 交付包整理与系统保存窗口（原选项 B 其余条款保持不变）。
-    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图、全套拼图总览 `contact_sheet.png` 及必要说明文档；调用 `scripts/user_state.py render-copyright --pptx <终版.pptx>` 自动检测是否嵌入 `ICON_` 图标并按实附入【版权声明与使用授权】，且**当成品实际内嵌了 Tabler 矢量图标时，强制调用 `scripts/user_state.py render-third-party-notices --out <交付包>/开源许可与第三方声明.txt`** 随交付包一并附带 `@tabler/icons` MIT 版权与许可原文），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
+    - **自动整理最终交付物**：按项目交付清单汇总全部已定稿最终产物（带角色与版本号的终版 `.pptx`、PDF 预览版、逐页 `1920×1080` 预览图、全套拼图总览 `contact_sheet.png` 及必要说明文档；调用 `scripts/user_state.py render-copyright --pptx <终版.pptx>` 自动检测是否嵌入 `ICON_` 图标与 `IMG_可爱贴纸_FLUENT_` 贴纸并按实附入【版权声明与使用授权】，且**当成品实际内嵌了 Tabler 矢量图标或 Fluent 3D 贴纸时，强制调用 `scripts/user_state.py render-third-party-notices --pptx <终版.pptx> --out <交付包>/开源许可与第三方声明.txt`** 随交付包一并附带 MIT 版权与许可原文），归集至命名清晰的交付包目录（如 `<模板名>_最终交付_<版本号>/`）。整理时必须确保包内**不含任何临时缓存、调试脚本或中间草稿**，且**严禁删除或覆盖**工作区内历史版本与原始归档。
     - **自动弹出 macOS 原生保存 / 选目录窗口**：
       - 若交付物为**单个文件**（如终版 `.pptx` 或打包 `.zip`），调用 macOS 原生「另存为」窗口（`osascript` `choose file name`，预填规范文件名）；
       - 若交付物为**完整交付文件夹**（含 `.pptx`、PDF、预览图与文档），调用 macOS 原生「选择保存目录」窗口（`osascript` `choose folder`），由用户自主指定目标目录；
@@ -177,12 +177,12 @@ description: >-
 ## 3. 按需加载的参考文档与工具脚本
 
 - **流程与门禁细则**：[references/workflow-and-gates.md](./references/workflow-and-gates.md)
-- **28 种商业与艺术风格目录（20 商业 S01–S17 含子皮肤 + 8 艺术 A01–A08）**：[references/style-catalog.md](./references/style-catalog.md)
+- **28+2 套商业与艺术风格目录（22 商业 S01–S17 含子皮肤与 Flexoki `S02-D`/`S02-E` + 8 艺术 A01–A08）**：[references/style-catalog.md](./references/style-catalog.md)
 - **艺术双引擎与 AL01–AL08 母版规范**：[references/art-engine-spec.md](./references/art-engine-spec.md)
 - **视觉美学与「去 AI 味」设计参考**：[references/anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md)
-- **12 栏商业网格、9 种原生图表/三线表、11 种逻辑/咨询图解原子与 V01–V26 验收标准**：[references/grid-and-chart-spec.md](./references/grid-and-chart-spec.md)
+- **12 栏商业网格、9 种原生图表/三线表、14 种逻辑/咨询图解原子与 V01–V26 验收标准**：[references/grid-and-chart-spec.md](./references/grid-and-chart-spec.md)
 - **OOXML 中文、原生切换/备注与 macOS 渲染避坑手册**：[references/ooxml-pitfalls.md](./references/ooxml-pitfalls.md)
 - **Figma 上游协同规范（可选：读链接 / 可视样版微调）**：[references/figma-bridge-spec.md](./references/figma-bridge-spec.md)
-- **单一真相源与声明式编译**：[registry/styles.json](./registry/styles.json)（28 套极性无关风格 × 6 套造型语法 × `L01`–`L13`/`AL01`–`AL08` 版式表；`keynote_bento` 与 `soft_pastel` 开启 `allow_subtle_effects`）、[scripts/compile_deck.js](./scripts/compile_deck.js)（声明式 `deck_spec.json` 编译器，支持 `bar`/`hbar`/`line`/`doughnut`/`combo` 双轴柱线组合图/`stacked_100` 100% 横向堆叠图/`radar` 雷达图/`scatter` 散点图/`bubble` 2D 气泡图、`directLabel` 直接标注、`baselineKpi` 同基线多 Run 大数字锁排与可选无字透明贴纸槽）、[scripts/surface_primitives.js](./scripts/surface_primitives.js)（商业/艺术双轨共用造型原语 + `formatBaselineNumber`）、[scripts/grammar_masters.js](./scripts/grammar_masters.js)（`keynote_bento` / `soft_pastel` / `brutalist_poster` / `tech_hud` 商业母版）
-- **扩展工具脚本**：[scripts/layout_preflight.py](./scripts/layout_preflight.py)（基于 [registry/font_metrics.json](./registry/font_metrics.json) 的 ~15ms 孤字/表格折行 5–8% 余量预警）、[scripts/diagram_atoms.js](./scripts/diagram_atoms.js)（11 种逻辑/咨询图解原子〔含 `gantt` 项目甘特图与 `nine_box` 人才九宫格〕+ 演讲者备注）、[scripts/icon_registry.js](./scripts/icon_registry.js)（72 个 `@tabler/icons` MIT 离线布尔并集 `<a:custGeom>` 纯填充单形状矢量图标，数据见 [registry/icons_custgeom.json](./registry/icons_custgeom.json)，商用分发须随交付包附 MIT 声明）、[scripts/extract_brand_profile.py](./scripts/extract_brand_profile.py)（旧 PPT / 参考截图 / PDF 配色提炼）、[scripts/ingest_source.py](./scripts/ingest_source.py)（多格式源文档转 Markdown）、[scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py)（全套高清缩略图拼图总览 / 商品展示长图）
+- **单一真相源与声明式编译**：[registry/styles.json](./registry/styles.json)（30 套极性无关风格 × 6 套造型语法 × `L01`–`L13`/`AL01`–`AL08` 版式表；`keynote_bento` 与 `soft_pastel` 开启 `allow_subtle_effects`）、[scripts/compile_deck.js](./scripts/compile_deck.js)（声明式 `deck_spec.json` 编译器，支持 `bar`/`hbar`/`line`/`doughnut`/`combo` 双轴柱线组合图/`stacked_100` 100% 横向堆叠图/`radar` 雷达图/`scatter` 散点图/`bubble` 2D 气泡图、`directLabel` 直接标注、`baselineKpi` 同基线多 Run 大数字锁排、`fonts` 扩展字体覆盖及 `fluent:<slug>` 23 枚 3D 透明贴纸槽）、[scripts/surface_primitives.js](./scripts/surface_primitives.js)（商业/艺术双轨共用造型原语 + `formatBaselineNumber`）、[scripts/grammar_masters.js](./scripts/grammar_masters.js)（`keynote_bento` / `soft_pastel` / `brutalist_poster` / `tech_hud` 商业母版）
+- **扩展工具脚本与评测**：[scripts/layout_preflight.py](./scripts/layout_preflight.py)（基于 [registry/font_metrics.json](./registry/font_metrics.json) 的 ~15ms 孤字/表格折行 5–8% 余量预警，已校准 3 款扩展开源字体）、[scripts/diagram_atoms.js](./scripts/diagram_atoms.js)（14 种逻辑/咨询图解原子〔含 `gantt`/`nine_box`/`funnel`/`cycle`/`swimlane`〕+ 演讲者备注）、[scripts/icon_registry.js](./scripts/icon_registry.js)（72 个 `@tabler/icons` MIT 离线布尔并集 `<a:custGeom>` 纯填充单形状矢量图标，数据见 [registry/icons_custgeom.json](./registry/icons_custgeom.json)，商用分发须随交付包附 MIT 声明）、[assets/fluent_stickers/manifest.json](./assets/fluent_stickers/manifest.json)（23 枚 Microsoft Fluent Emoji 3D 透明贴纸，MIT）、[scripts/color_harmony.js](./scripts/color_harmony.js)（`spectral.js` Kubelka-Munk 物理颜料混色 + OKLCH 色阶）、[scripts/extract_brand_profile.py](./scripts/extract_brand_profile.py)（旧 PPT / 参考截图 / PDF 配色提炼，OKLCH 对比度调优）、[scripts/ingest_source.py](./scripts/ingest_source.py)（多格式源文档转 Markdown）、[scripts/build_contact_sheet.py](./scripts/build_contact_sheet.py)（全套高清缩略图拼图总览 / 商品展示长图）、[evals/README.md](./evals/README.md)（Promptfoo 回归评测与 `assert_deck_spec.js` 确定性校验器）
 - **第三方开源协议声明**：[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)

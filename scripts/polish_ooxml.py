@@ -72,6 +72,8 @@ DEFAULT_LAYOUT_PH_ORDER = {
         "PH_目录序号_1", "PH_目录条目_1", "PH_目录页码_1",
         "PH_目录序号_2", "PH_目录条目_2", "PH_目录页码_2",
         "PH_目录序号_3", "PH_目录条目_3", "PH_目录页码_3",
+        "PH_目录序号_4", "PH_目录条目_4", "PH_目录页码_4",
+        "PH_目录序号_5", "PH_目录条目_5", "PH_目录页码_5",
     ],
     "L03_章节过渡": ["PH_眉标", "PH_KPI数字", "PH_标题", "PH_导语"],
     "L04_核心KPI看板": [
@@ -1539,6 +1541,18 @@ def polish_pptx(
         theme_slots = extract_theme_slots(updated_theme_bytes)
         is_dark_theme = _hex_luminance(theme_slots.get("lt1", "FFFFFF")) < _hex_luminance(theme_slots.get("dk1", "111111"))
 
+        # Preserve existing theme1.xml major/minor fonts when neither --theme nor --major-font/--minor-font was supplied
+        if not major_font or not minor_font:
+            _troot = etree.fromstring(updated_theme_bytes)
+            _mj_el = _troot.find(f".//{A}fontScheme/{A}majorFont/{A}latin")
+            _mn_el = _troot.find(f".//{A}fontScheme/{A}minorFont/{A}latin")
+            if not major_font:
+                existing_mj = (_mj_el.get("typeface") or "").strip() if _mj_el is not None else ""
+                major_font = existing_mj if existing_mj and existing_mj not in ("Calibri Light", "Calibri", "Arial") else "Source Han Serif CN"
+            if not minor_font:
+                existing_mn = (_mn_el.get("typeface") or "").strip() if _mn_el is not None else ""
+                minor_font = existing_mn if existing_mn and existing_mn not in ("Calibri Light", "Calibri", "Arial") else "Source Han Sans CN"
+
         if not theme_only:
             for nm in zscan.namelist():
                 if re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", nm):
@@ -1875,8 +1889,8 @@ def main():
         theme_obj = json.load(open(args.theme_json, encoding="utf-8")) if args.theme_json else None
         chart_specs = json.load(open(args.chart_specs, encoding="utf-8")) if args.chart_specs else {}
         ph_order = json.load(open(args.ph_map_json, encoding="utf-8")) if args.ph_map_json else DEFAULT_LAYOUT_PH_ORDER
-        major_font = args.major_font or (theme_obj.get("headFontFace") if isinstance(theme_obj, dict) else None) or "Source Han Serif CN"
-        minor_font = args.minor_font or (theme_obj.get("bodyFontFace") if isinstance(theme_obj, dict) else None) or "Source Han Sans CN"
+        major_font = args.major_font or (theme_obj.get("headFontFace") if isinstance(theme_obj, dict) else None)
+        minor_font = args.minor_font or (theme_obj.get("bodyFontFace") if isinstance(theme_obj, dict) else None)
         polish_pptx(
             args.pptx_path,
             chart_specs,

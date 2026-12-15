@@ -1,6 +1,6 @@
 {
-  "version": "2.0",
-  "description": "Single source of truth for commercial-pptx-studio: 28 polarity-aware styles (20 commercial S01-S17 incl. sub-skins + 8 art A01-A08), 6 surface grammars (incl. soft_pastel), and disambiguated layout IDs (L01-L13 commercial, AL01-AL08 art).",
+  "version": "2.1",
+  "description": "Single source of truth for commercial-pptx-studio: 30 polarity-aware styles (22 commercial S01-S17 incl. sub-skins & Flexoki S02-D/E + 8 art A01-A08), 6 surface grammars (incl. soft_pastel), and disambiguated layout IDs (L01-L13 commercial, AL01-AL08 art).",
   "grammars": {
     "swiss_editorial": {
       "verify_key": "swiss",
@@ -171,6 +171,48 @@
         "accent5": "2E7D5B", "accent6": "A4262C", "hlink": "17243E", "folHlink": "6B6B66"
       }
     },
+    "S02-D": {
+      "style_id": "S02-D",
+      "name": "FlexokiPaperInk",
+      "label": "Flexoki 暖纸墨韵 · 纸墨编辑极简",
+      "family": "商业极简",
+      "grammar": "swiss_editorial",
+      "verify_grammar": "swiss",
+      "deck_mode": "data_report",
+      "render_engine": "vector_grid",
+      "polarity": "light",
+      "layout_ids": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10", "L11", "L12", "L13"],
+      "headFontFace": "Source Han Serif CN",
+      "bodyFontFace": "Source Han Sans CN",
+      "recommended_transition": "fade",
+      "scenarios": ["知识研究", "产品复盘", "出版策展", "年度总结"],
+      "colors": {
+        "lt1": "FFFCF0", "dk1": "100F0F", "dk2": "1C1B1A", "lt2": "F2F0E5",
+        "accent1": "205EA6", "accent2": "BC5215", "accent3": "575653", "accent4": "CECDC3",
+        "accent5": "536907", "accent6": "AF3029", "hlink": "205EA6", "folHlink": "575653"
+      }
+    },
+    "S02-E": {
+      "style_id": "S02-E",
+      "name": "FlexokiNightInk",
+      "label": "Flexoki 暗夜墨纸 · 低对比眩光极简",
+      "family": "商业极简",
+      "grammar": "swiss_editorial",
+      "verify_grammar": "swiss",
+      "deck_mode": "data_report",
+      "render_engine": "vector_grid",
+      "polarity": "dark",
+      "layout_ids": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10", "L11", "L12", "L13"],
+      "headFontFace": "Source Han Serif CN",
+      "bodyFontFace": "Source Han Sans CN",
+      "recommended_transition": "fade",
+      "scenarios": ["AI工程汇报", "夜间演示", "研发复盘"],
+      "colors": {
+        "lt1": "100F0F", "dk1": "FFFCF0", "dk2": "1C1B1A", "lt2": "282726",
+        "accent1": "66A0C8", "accent2": "DA702C", "accent3": "9F9D96", "accent4": "403E3C",
+        "accent5": "879A39", "accent6": "E8705F", "hlink": "66A0C8", "folHlink": "9F9D96"
+      }
+    },
     "S03": {
       "style_id": "S03",
       "name": "KenyaHaraZen",
@@ -291,6 +333,7 @@
       "layout_ids": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L10", "L11", "L12", "L13"],
       "headFontFace": "Source Han Sans CN",
       "bodyFontFace": "Source Han Sans CN",
+      "accentFontFace": "Maple Mono CN",
       "recommended_transition": "fade",
       "scenarios": ["工业智造", "机器人", "供应链", "硬件汇报"],
       "colors": {

@@ -3,8 +3,8 @@
  * Declarative Deck Compiler for commercial-pptx-studio.
  *
  * Compiles a concise declarative `deck_spec.json` (~180-250 lines) into a 100% native editable
- * 16:9 PowerPoint (.pptx) across ALL 23 styles and ALL 5 surface grammars (`swiss_editorial`,
- * `keynote_bento`, `brutalist_poster`, `tech_hud`, `gallery_art`), eliminating per-deck hand-coded
+ * 16:9 PowerPoint (.pptx) across ALL 30 styles and ALL 6 surface grammars (`swiss_editorial`,
+ * `keynote_bento`, `brutalist_poster`, `tech_hud`, `soft_pastel`, `gallery_art`), eliminating per-deck hand-coded
  * 2,600-line master & builder scripts.
  *
  * Usage:
@@ -36,6 +36,9 @@ const {
   drawPyramidModel,
   drawGanttTimeline,
   drawNineBoxGrid,
+  drawFunnelStages,
+  drawCycleFlywheel,
+  drawSwimlaneProcess,
   addIcon,
 } = require("./master_grid_lib.js");
 const {
@@ -68,6 +71,9 @@ const DIAGRAM_HANDLERS = {
   pyramid: drawPyramidModel,
   gantt: drawGanttTimeline,
   nine_box: drawNineBoxGrid,
+  funnel: drawFunnelStages,
+  cycle: drawCycleFlywheel,
+  swimlane: drawSwimlaneProcess,
 };
 
 function resolveSchemeSlot(C, slotName, fallback) {
@@ -650,10 +656,16 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
   if (!styleId) {
     throw new Error("deck_spec.json must specify 'style_id' (e.g. 'S08', 'S02-A', 'S09', 'S07', 'A01').");
   }
-  const style = getStyleById(styleId);
-  const isArt = style.deck_mode === "visual_art";
+  const baseStyle = getStyleById(styleId);
   const meta = spec.meta || {};
   const deckOpts = spec.options || {};
+  const specFonts = spec.fonts || meta.fonts || {};
+  const style = {
+    ...baseStyle,
+    headFontFace: specFonts.headFontFace || baseStyle.headFontFace,
+    bodyFontFace: specFonts.bodyFontFace || baseStyle.bodyFontFace,
+  };
+  const isArt = style.deck_mode === "visual_art";
 
   const coverTone = cliOpts.coverToneOverride || meta.coverTone || deckOpts.coverTone || style.cover_tone;
 
@@ -830,9 +842,25 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
       };
       const stickers = Array.isArray(stickerInput) ? stickerInput : [stickerInput];
       const specDir = path.dirname(path.resolve(specPath));
-      stickers.forEach((st, stIdx) => {
-        if (!st || !st.path) return;
-        const resolvedImg = path.isAbsolute(st.path) ? st.path : path.resolve(specDir, st.path);
+      const fluentDir = path.resolve(__dirname, "..", "assets", "fluent_stickers");
+      stickers.forEach((rawSt, stIdx) => {
+        if (!rawSt) return;
+        const st = typeof rawSt === "string" ? { path: rawSt } : rawSt;
+        const rawRef = st.fluent ? `fluent:${st.fluent}` : st.path;
+        if (!rawRef) return;
+
+        let resolvedImg;
+        let fluentSlug = null;
+        if (rawRef.startsWith("fluent:")) {
+          fluentSlug = rawRef.slice("fluent:".length).trim();
+          if (!/^[a-z0-9_]+$/.test(fluentSlug)) {
+            throw new Error(`Slide #${i + 1} invalid fluent sticker slug: '${fluentSlug}'`);
+          }
+          resolvedImg = path.join(fluentDir, `${fluentSlug}.png`);
+        } else {
+          resolvedImg = path.isAbsolute(rawRef) ? rawRef : path.resolve(specDir, rawRef);
+        }
+
         if (!fs.existsSync(resolvedImg)) {
           throw new Error(`Slide #${i + 1} sticker image not found: ${resolvedImg}`);
         }
@@ -849,6 +877,11 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
         const y = st.y !== undefined ? st.y : box.y;
         const w = st.w !== undefined ? st.w : box.w;
         const h = st.h !== undefined ? st.h : box.h;
+        const defaultName = fluentSlug
+          ? `IMG_可爱贴纸_FLUENT_${fluentSlug}`
+          : stIdx === 0
+          ? "IMG_可爱贴纸"
+          : `IMG_可爱贴纸_${stIdx + 1}`;
         slide.addImage({
           path: resolvedImg,
           x,
@@ -856,8 +889,8 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
           w,
           h,
           sizing: { type: st.sizing || "contain", w, h },
-          objectName: st.name || (stIdx === 0 ? "IMG_可爱贴纸" : `IMG_可爱贴纸_${stIdx + 1}`),
-          altText: st.altText || "无字可爱插画贴纸（可自由移动、缩放或替换）",
+          objectName: st.name || defaultName,
+          altText: st.altText || (fluentSlug ? `Fluent Emoji 3D 透明贴纸 (${fluentSlug})` : "无字可爱插画贴纸（可自由移动、缩放或替换）"),
         });
       });
     }

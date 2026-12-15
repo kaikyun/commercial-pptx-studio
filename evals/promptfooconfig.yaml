@@ -1,0 +1,47 @@
+# Promptfoo Regression Evaluation Config for commercial-pptx-studio
+# Run only when testing deck_spec generation prompts with your own local/env provider credentials.
+# Never hardcode API keys in this file.
+description: "Verify deck_spec.json generation obeys style_id, layout_id, diagram atom, and anti-AI rules"
+
+prompts:
+  - |
+    你正在使用 commercial-pptx-studio，请严格输出一个合法的 JSON 对象（不要输出多余解释）：
+    需求：{{scenario}}
+    要求：
+    1. style_id 必须使用 {{expected_style}}；
+    2. 必须包含封面(L01)、核心KPI看板(L04)、逻辑图解页(L13，使用 {{expected_atom}} 原子) 与要点页(L11)；
+    3. L11 标签不得使用 01/02 等假序号，必须用真实业务指标短标；
+    4. 内容页正文不超过 5 条，所有数据 100% 虚构。
+
+providers:
+  - id: openai:gpt-4.1-mini
+    config:
+      temperature: 0.2
+
+tests:
+  - vars:
+      scenario: "SaaS 客户成功总监向管理层做年度续费复盘，采用 Flexoki 暖纸墨韵"
+      expected_style: "S02-D"
+      expected_atom: "funnel"
+    assert:
+      - type: is-json
+      - type: javascript
+        value: file://assert_deck_spec.js
+
+  - vars:
+      scenario: "工业机器人研发负责人向董事会汇报交付进展，采用深海钴蓝工业 HUD"
+      expected_style: "S07"
+      expected_atom: "swimlane"
+    assert:
+      - type: is-json
+      - type: javascript
+        value: file://assert_deck_spec.js
+
+  - vars:
+      scenario: "增长运营主管做复盘与增长飞轮规划，采用晴空樱花苏打"
+      expected_style: "S16"
+      expected_atom: "cycle"
+    assert:
+      - type: is-json
+      - type: javascript
+        value: file://assert_deck_spec.js

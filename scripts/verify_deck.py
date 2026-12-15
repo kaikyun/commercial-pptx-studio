@@ -413,6 +413,7 @@ def verify(
         xml_targets = slide_files + layout_files + master_files + chart_files
         allowed_fonts = {
             "Source Han Serif CN", "Source Han Sans CN",
+            "Maple Mono CN", "Mona Sans", "Departure Mono",
             "+mj-lt", "+mj-ea", "+mj-cs", "+mn-lt", "+mn-ea", "+mn-cs",
             "思源宋体 CN", "思源黑体 CN",
         }
@@ -534,7 +535,7 @@ def verify(
                         bb = get_bbox_in(pic)
                         area_ratio = (bb[2] * bb[3]) / (13.333 * 7.5) if bb else 1.0
                         is_whitelisted_sticker = (
-                            pnm.startswith("IMG_可爱贴纸")
+                            (pnm.startswith("IMG_可爱贴纸") or pnm.startswith("FLUENT_STICKER_"))
                             and area_ratio <= 0.22
                             and has_native_txt
                         )
@@ -574,17 +575,24 @@ def verify(
             if not has_any_pic:
                 issues["V11"].append(f"Embedded orphan media files found: {media_files}")
 
+        allowed_theme_fonts = {
+            "Source Han Serif CN",
+            "Source Han Sans CN",
+            "Maple Mono CN",
+            "Mona Sans",
+            "Departure Mono",
+        }
         for tag in ("majorFont", "minorFont"):
             fnode = theme_root.find(f".//{A}fontScheme/{A}{tag}")
             for sub in ("latin", "ea"):
                 el = fnode.find(f"{A}{sub}")
                 tf = el.get("typeface", "") if el is not None else ""
-                if tf not in ("Source Han Serif CN", "Source Han Sans CN"):
+                if tf not in allowed_theme_fonts:
                     issues["V03"].append(f"theme1.xml {tag}/{sub}='{tf}'")
             for fscript in fnode.findall(f"{A}font"):
                 if fscript.get("script") in ("Hans", "Hant"):
                     tf = fscript.get("typeface", "")
-                    if tf not in ("Source Han Serif CN", "Source Han Sans CN"):
+                    if tf not in allowed_theme_fonts:
                         issues["V03"].append(f"theme1.xml {tag}/font[{fscript.get('script')}]='{tf}'")
 
         chart_count_slides = 0
@@ -836,7 +844,7 @@ def verify(
                         if len(para) > max_para_len:
                             issues["V17"].append(f"P{pnum:02d} {nm}: para len {len(para)} > {max_para_len}: '{para}'")
 
-                for m in re.finditer(r"([▲▼]\s*)?(?<![A-Za-z])([+−]\d+(?:\.\d+)?%?)", txt):
+                for m in re.finditer(r"([▲▼]\s*)?(?<![A-Za-z\u4e00-\u9fff])([+−]\d+(?:\.\d+)?%?)", txt):
                     if not m.group(1):
                         issues["V20"].append(f"P{pnum:02d} {nm}: delta '{m.group(2)}' missing ▲/▼")
 
@@ -900,6 +908,24 @@ def verify(
                             f"P{pnum:02d}: blocking unused placeholder '{sp_name}' (type={ph_type}, overlap={overlaps_gf}) overlaps native chart/table"
                         )
 
+            # Check for ANY empty unfilled text placeholders on the slide (hidden in LibreOffice PDF
+            # but rendered as dashed prompt boxes in PowerPoint/WPS and skipped by entrance animations).
+            for sp in sroot.findall(f".//{P}spTree/{P}sp"):
+                ph = sp.find(f".//{P}ph")
+                if ph is None:
+                    continue
+                ph_type = ph.get("type")
+                if ph_type in ("sldNum", "dt", "ftr", "hdr", "chart", "tbl"):
+                    continue
+                sp_name = get_shape_name(sp)
+                if sp_name.startswith(("PH_图表", "PH_表格")):
+                    continue
+                has_text = any((t.text or "").strip() for t in sp.findall(f".//{A}t"))
+                if not has_text:
+                    issues["V12"].append(
+                        f"P{pnum:02d}: empty unfilled placeholder '{sp_name}' (shows dashed prompt box in PowerPoint/WPS and skipped by animations)"
+                    )
+
             for gf in sroot.findall(f".//{P}graphicFrame"):
                 if gf.find(f".//{C}chart") is not None:
                     chart_count_slides += 1
@@ -918,7 +944,7 @@ def verify(
                             issues["V13"].append(f"P{pnum:02d}: table row {r_i} height {rh:.2f}in < 0.60in")
                     for tc in tbl.findall(f".//{A}tc"):
                         t_txt = "".join(t.text or "" for t in tc.findall(f".//{A}t"))
-                        for m in re.finditer(r"([▲▼]\s*)?(?<![A-Za-z])([+−]\d+(?:\.\d+)?%?)", t_txt):
+                        for m in re.finditer(r"([▲▼]\s*)?(?<![A-Za-z\u4e00-\u9fff])([+−]\d+(?:\.\d+)?%?)", t_txt):
                             if not m.group(1):
                                 issues["V20"].append(f"P{pnum:02d} table: delta '{m.group(2)}' missing ▲/▼")
                         for b in BANNED_BRANDS:

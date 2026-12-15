@@ -39,6 +39,9 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 OPEN_SOURCE_SAFE_FONTS = {
     "Source Han Serif CN",
     "Source Han Sans CN",
+    "Maple Mono CN",
+    "Mona Sans",
+    "Departure Mono",
     "思源宋体 CN",
     "思源黑体 CN",
     "Noto Sans SC",
@@ -87,16 +90,75 @@ def contrast_ratio(h1, h2):
     return round((hi + 0.05) / (lo + 0.05), 2)
 
 
+def _srgb_chan_to_linear(c):
+    c /= 255.0
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _linear_to_srgb_chan(v):
+    v = max(0.0, min(1.0, v))
+    s = 12.92 * v if v <= 0.0031308 else 1.055 * (v ** (1.0 / 2.4)) - 0.055
+    return max(0, min(255, int(round(s * 255.0))))
+
+
+def srgb_to_oklch(rgb):
+    """Convert 8-bit sRGB tuple to perceptual OKLCH (L in [0,1], C >= 0, H in radians)."""
+    r = _srgb_chan_to_linear(rgb[0])
+    g = _srgb_chan_to_linear(rgb[1])
+    b = _srgb_chan_to_linear(rgb[2])
+    l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
+    m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
+    s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
+    l_ = math.copysign(abs(l) ** (1.0 / 3.0), l)
+    m_ = math.copysign(abs(m) ** (1.0 / 3.0), m)
+    s_ = math.copysign(abs(s) ** (1.0 / 3.0), s)
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    b_val = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    C = math.hypot(a, b_val)
+    H = math.atan2(b_val, a)
+    return (L, C, H)
+
+
+def oklch_to_srgb(L, C, H):
+    """Convert OKLCH back to clamped 8-bit sRGB tuple, reducing chroma smoothly if out of gamut."""
+    a = C * math.cos(H)
+    b_val = C * math.sin(H)
+    for scale in (1.0, 0.85, 0.7, 0.5, 0.3, 0.0):
+        ca = a * scale
+        cb = b_val * scale
+        l_ = L + 0.3963377774 * ca + 0.2158037573 * cb
+        m_ = L - 0.1055613458 * ca - 0.0638541728 * cb
+        s_ = L - 0.0894841775 * ca - 1.2914855480 * cb
+        l = l_ ** 3
+        m = m_ ** 3
+        s = s_ ** 3
+        r = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+        g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+        b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+        if -0.005 <= r <= 1.005 and -0.005 <= g <= 1.005 and -0.005 <= b <= 1.005:
+            return (_linear_to_srgb_chan(r), _linear_to_srgb_chan(g), _linear_to_srgb_chan(b))
+    v = _linear_to_srgb_chan(L ** 3)
+    return (v, v, v)
+
+
 def _ensure_contrast(fg_rgb, bg_hex, target_cr=4.5, toward_dark=True):
-    """Adjust fg_rgb smoothly toward ink/paper until contrast vs bg_hex meets target_cr."""
-    target = (14, 17, 23) if toward_dark else (248, 249, 250)
-    cur = fg_rgb
-    for step in range(21):
-        h = rgb_to_hex(cur)
+    """Adjust fg_rgb smoothly along the perceptual OKLCH lightness axis until contrast vs bg_hex meets target_cr."""
+    h0 = rgb_to_hex(fg_rgb)
+    if contrast_ratio(h0, bg_hex) >= target_cr:
+        return h0
+    L0, C0, H0 = srgb_to_oklch(fg_rgb)
+    target_L = 0.14 if toward_dark else 0.985
+    for step in range(1, 25):
+        t = step / 24.0
+        L_cur = L0 * (1.0 - t) + target_L * t
+        C_cur = C0 * (1.0 - 0.35 * t)
+        cand_rgb = oklch_to_srgb(L_cur, C_cur, H0)
+        h = rgb_to_hex(cand_rgb)
         if contrast_ratio(h, bg_hex) >= target_cr:
             return h
-        cur = blend_rgb(fg_rgb, target, (step + 1) / 20.0)
-    return rgb_to_hex(target)
+    fallback = (14, 17, 23) if toward_dark else (248, 249, 250)
+    return rgb_to_hex(fallback)
 
 
 def extract_brand_from_pptx(pptx_path):

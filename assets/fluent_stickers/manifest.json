@@ -1,0 +1,148 @@
+{
+  "version": "1.0",
+  "source": {
+    "repository": "https://github.com/microsoft/fluentui-emoji",
+    "commit": "1ffb34c",
+    "license": "MIT"
+  },
+  "stickers": {
+    "rocket": {
+      "file": "rocket.png",
+      "label_zh": "火箭",
+      "upstream_folder": "Rocket",
+      "upstream_file": "rocket_3d.png"
+    },
+    "sparkles": {
+      "file": "sparkles.png",
+      "label_zh": "闪耀",
+      "upstream_folder": "Sparkles",
+      "upstream_file": "sparkles_3d.png"
+    },
+    "light_bulb": {
+      "file": "light_bulb.png",
+      "label_zh": "灵感灯泡",
+      "upstream_folder": "Light bulb",
+      "upstream_file": "light_bulb_3d.png"
+    },
+    "chart_increasing": {
+      "file": "chart_increasing.png",
+      "label_zh": "增长趋势",
+      "upstream_folder": "Chart increasing",
+      "upstream_file": "chart_increasing_3d.png"
+    },
+    "fire": {
+      "file": "fire.png",
+      "label_zh": "爆款火焰",
+      "upstream_folder": "Fire",
+      "upstream_file": "fire_3d.png"
+    },
+    "trophy": {
+      "file": "trophy.png",
+      "label_zh": "奖杯",
+      "upstream_folder": "Trophy",
+      "upstream_file": "trophy_3d.png"
+    },
+    "laptop": {
+      "file": "laptop.png",
+      "label_zh": "笔记本电脑",
+      "upstream_folder": "Laptop",
+      "upstream_file": "laptop_3d.png"
+    },
+    "robot": {
+      "file": "robot.png",
+      "label_zh": "AI机器人",
+      "upstream_folder": "Robot",
+      "upstream_file": "robot_3d.png"
+    },
+    "star": {
+      "file": "star.png",
+      "label_zh": "星标",
+      "upstream_folder": "Star",
+      "upstream_file": "star_3d.png"
+    },
+    "party_popper": {
+      "file": "party_popper.png",
+      "label_zh": "庆祝礼花",
+      "upstream_folder": "Party popper",
+      "upstream_file": "party_popper_3d.png"
+    },
+    "check_mark_button": {
+      "file": "check_mark_button.png",
+      "label_zh": "完成对勾",
+      "upstream_folder": "Check mark button",
+      "upstream_file": "check_mark_button_3d.png"
+    },
+    "warning": {
+      "file": "warning.png",
+      "label_zh": "风险警示",
+      "upstream_folder": "Warning",
+      "upstream_file": "warning_3d.png"
+    },
+    "money_bag": {
+      "file": "money_bag.png",
+      "label_zh": "收益钱袋",
+      "upstream_folder": "Money bag",
+      "upstream_file": "money_bag_3d.png"
+    },
+    "calendar": {
+      "file": "calendar.png",
+      "label_zh": "日程排期",
+      "upstream_folder": "Calendar",
+      "upstream_file": "calendar_3d.png"
+    },
+    "megaphone": {
+      "file": "megaphone.png",
+      "label_zh": "传播扩音器",
+      "upstream_folder": "Megaphone",
+      "upstream_file": "megaphone_3d.png"
+    },
+    "magnifying_glass_tilted_left": {
+      "file": "magnifying_glass_tilted_left.png",
+      "label_zh": "洞察放大镜",
+      "upstream_folder": "Magnifying glass tilted left",
+      "upstream_file": "magnifying_glass_tilted_left_3d.png"
+    },
+    "puzzle_piece": {
+      "file": "puzzle_piece.png",
+      "label_zh": "模块拼图",
+      "upstream_folder": "Puzzle piece",
+      "upstream_file": "puzzle_piece_3d.png"
+    },
+    "artist_palette": {
+      "file": "artist_palette.png",
+      "label_zh": "设计调色盘",
+      "upstream_folder": "Artist palette",
+      "upstream_file": "artist_palette_3d.png"
+    },
+    "books": {
+      "file": "books.png",
+      "label_zh": "知识资料库",
+      "upstream_folder": "Books",
+      "upstream_file": "books_3d.png"
+    },
+    "hot_beverage": {
+      "file": "hot_beverage.png",
+      "label_zh": "轻享咖啡",
+      "upstream_folder": "Hot beverage",
+      "upstream_file": "hot_beverage_3d.png"
+    },
+    "red_heart": {
+      "file": "red_heart.png",
+      "label_zh": "喜爱红心",
+      "upstream_folder": "Red heart",
+      "upstream_file": "red_heart_3d.png"
+    },
+    "gear": {
+      "file": "gear.png",
+      "label_zh": "系统齿轮",
+      "upstream_folder": "Gear",
+      "upstream_file": "gear_3d.png"
+    },
+    "pushpin": {
+      "file": "pushpin.png",
+      "label_zh": "重点图钉",
+      "upstream_folder": "Pushpin",
+      "upstream_file": "pushpin_3d.png"
+    }
+  }
+}

@@ -1,5 +1,6 @@
 {
   "dependencies": {
-    "pptxgenjs": "^4.0.1"
+    "pptxgenjs": "^4.0.1",
+    "spectral.js": "^3.0.0"
   }
 }

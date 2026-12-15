@@ -24,13 +24,63 @@
    - **Scope Boundary**: Only general MIT-licensed critique heuristics (interchangeability test, remove-one-accessory restraint, numbers-not-adjectives review format) were distilled in original wording; **zero Apple HIG guideline text, Apple fonts, or Apple trademarks/assets are included**.
 
 5. **Recommended Runtime Fonts (External Prerequisite — Not Bundled)**
-   - **Source Han Serif CN (思源宋体 CN)** & **Source Han Sans CN (思源黑体 CN)** — Adobe official static OTF releases
-   - **License**: SIL Open Font License 1.1 (free for personal and commercial use)
-   - **Official Releases**:
+   - **Source Han Serif CN (思源宋体 CN)** & **Source Han Sans CN (思源黑体 CN)** — Adobe official static OTF releases (`SIL Open Font License 1.1`, free for personal and commercial use)
      - https://github.com/adobe-fonts/source-han-serif/releases
      - https://github.com/adobe-fonts/source-han-sans/releases
+   - **Maple Mono CN** (`subframe7536/maple-font`, tag `v7.9`, https://github.com/subframe7536/maple-font) — `SIL Open Font License 1.1` (optional monospace CJK accent font)
+   - **Mona Sans** (`github/mona-sans`, tag `v2.0.27`, https://github.com/github/mona-sans) — `SIL Open Font License 1.1` (optional KPI display sans font)
+   - **Departure Mono** (`rektdeckard/departure-mono`, tag `v1.500`, https://github.com/rektdeckard/departure-mono) — **`MIT License` (`Copyright (c) 2024 Helena Zhang & Tobias Fried`)** (optional retro pixel mono badge font)
 
-6. **Precompiled Native Vector Icon Paths (`registry/icons_custgeom.json`, `scripts/icon_registry.js`, `scripts/build_icon_registry.py`)**
+6. **Flexoki Ink & Paper Palette Presets (`S02-D` / `S02-E` in `registry/styles.json` & `scripts/generate_theme_skins.py`)**
+   - **Source**: `kepano/flexoki` (`2.0.0`, https://github.com/kepano/flexoki)
+   - **License**: MIT License (`Copyright (c) 2023 Steph Ango`)
+   - **Usage**: Exact Flexoki paper/ink hex tokens calibrated against WCAG AA >= 4.5:1 into `S02-D` (`FlexokiPaperInk`) and `S02-E` (`FlexokiNightInk`).
+   - **Verbatim License Text**:
+
+```text
+MIT License
+
+Copyright (c) 2023 Steph Ango
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+7. **Pigment-Physics Color Mixing (`scripts/color_harmony.js` & `package.json`)**
+   - **Source**: `rvanwijnen/spectral.js` (`v3.0.0`, https://github.com/rvanwijnen/spectral.js)
+   - **License**: MIT License (`Copyright (c) 2025 Ronald van Wijnen`)
+   - **Usage**: Installed as an npm dependency (`spectral.js`) for Kubelka-Munk pigment mixing (`color_harmony.js`).
+
+8. **Distilled Design, Diagram & Eval Heuristics (Documentation / Rule Synthesis Only — No Upstream Assets Bundled)**
+   - `cathrynlavery/diagram-design` (`MIT`, commit `6496251`) — schematic density, single-focal accent, and honest funnel/loop/swimlane layout conventions synthesized into `references/grid-and-chart-spec.md` & `scripts/diagram_atoms.js`.
+   - `jakubkrehel/skills` (`MIT`, commit `f8457b0`) — perceptual OKLCH contrast & color-token methodology synthesized into `scripts/extract_brand_profile.py` & `references/anti-ai-aesthetics.md`.
+   - `zarazhangrui/frontend-slides` (`MIT`, `v2.1.0`) — "Show, don't tell" style discovery heuristics synthesized into `references/workflow-and-gates.md`.
+   - `nextlevelbuilder/ui-ux-pro-max-skill` (`MIT`, `v2.15.0`) — scenario-to-layout/narrative mapping table distilled into `references/style-catalog.md`.
+   - `Leonxlnx/taste-skill` (`MIT`, `v2.5.1`) & `Nutlope/hallmark` (`MIT`, commit `04977e1`) — anti-AI-slop rules synthesized into `references/anti-ai-aesthetics.md`.
+   - `promptfoo/promptfoo` (`MIT`, `0.128.0`) — optional local eval harness schema (`evals/promptfooconfig.yaml`, `evals/assert_deck_spec.js`).
+   - *Note*: `openai/skills` (`49f948f`) was checked; `skills/.curated/slides` is no longer present in upstream `.curated`, so nothing from `openai/skills` was bundled.
+
+9. **Curated 3D Transparent Sticker Library (`assets/fluent_stickers/`, 23 PNGs)**
+   - **Source**: `microsoft/fluentui-emoji` (commit `1ffb34c`, https://github.com/microsoft/fluentui-emoji)
+   - **License**: MIT License (`Copyright (c) Microsoft Corporation.`, verbatim copy stored in `assets/fluent_stickers/LICENSE.txt`)
+   - **Mandatory Commercial Distribution Requirement**: Whenever a compiled `.pptx` embeds `IMG_可爱贴纸_FLUENT_*` / `FLUENT_STICKER_*` images, `scripts/user_state.py render-copyright --pptx` and `render-third-party-notices --pptx` automatically detect and attach the Microsoft MIT License text below.
+
+10. **Precompiled Native Vector Icon Paths (`registry/icons_custgeom.json`, `scripts/icon_registry.js`, `scripts/build_icon_registry.py`)**
    - **Source**: `@tabler/icons` **v3.56.0** (https://github.com/tabler/tabler-icons)
    - **License**: MIT License — `Copyright (c) 2020-2026 Paweł Kuna`
    - **Usage & Modification**: 72 curated `24×24` outline SVG icons were compiled offline via Stroke-to-Outline expansion and 2D Boolean Union (`scripts/build_icon_registry.py`) into closed pure-fill OOXML `<a:custGeom>` polygon rings stored in `registry/icons_custgeom.json`.

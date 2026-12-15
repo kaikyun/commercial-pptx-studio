@@ -35,9 +35,9 @@
 
 ---
 
-## 二·补充：9 种原生矢量逻辑/咨询图解原子与 72 个 Tabler Path B 原生矢量图标
+## 二·补充：14 种原生矢量逻辑/咨询图解原子、Tabler 图标与 Fluent 3D 贴纸
 
-1. **9 种逻辑与咨询图解原子**（[scripts/diagram_atoms.js](../scripts/diagram_atoms.js)，已从 `master_grid_lib.js` 统一导出，全绑 `schemeClr` 与 `+mj-lt`/`+mn-lt`，字号 ≥12pt，元素前缀 `DIAG_`）：
+1. **14 种逻辑与咨询图解原子**（[scripts/diagram_atoms.js](../scripts/diagram_atoms.js)，已从 `master_grid_lib.js` 统一导出，全绑 `schemeClr` 与 `+mj-lt`/`+mn-lt`，字号 ≥12pt，元素前缀 `DIAG_`）：
    - `order` → `drawOrderFlow()`：3–5 步横向流程/阶段推进卡 + 方向箭头 + 可选图标；
    - `link` → `drawLinkCausal()`：左侧驱动因子 → 中央核心引擎枢纽 → 右侧产出结果；
    - `parent` → `drawParentTree()`：顶层目标 → 2–4 个战略支柱 → 底层执行子项（正交树连线）；
@@ -46,13 +46,24 @@
    - `overlap` → `drawOverlapSynergy()`：2–3 个半透明主题色交叠圆 + 中央协同核心标注 + 右侧结构化解读卡；
    - `waterfall` → `drawWaterfallBridge()`：4–8 柱盈亏/营收方差拆解瀑布桥图（自动累计基线、虚线桥接、涨跌 `▲+`/`▼−` 语义色）；
    - `matrix_2x2` → `drawMatrix2x2()`：带坐标轴箭头的 2×2 战略优先级/SWOT/风险四象限矩阵；
-   - `pyramid` → `drawPyramidModel()`：3–4 层阶梯金字塔 + 水平引导线对齐右侧结构化解读卡。
+   - `pyramid` → `drawPyramidModel()`：3–4 层阶梯金字塔 + 水平引导线对齐右侧结构化解读卡；
+   - `gantt` → `drawGanttTimeline()`：左侧任务泳道 + 顶部周期网格 + 语义状态条 + 里程碑菱形；
+   - `nine_box` → `drawNineBoxGrid()`：HRBP 3×3 人才绩效/潜力九宫格；
+   - `funnel` → `drawFunnelStages()`：3–5 层转化/筛选漏斗（倒梯形 + 诚实比例宽度 + 右侧转化率对齐卡，仅 1 个瓶颈/转化焦点层用 `accent2`）；
+   - `cycle` → `drawCycleFlywheel()`：3–6 节点顺时针飞轮闭环 + 虚线回写中央共享枢纽 + 右侧沉淀清单（吸收自 `diagram-design` Loop 规范）；
+   - `swimlane` → `drawSwimlaneProcess()`：2–4 条跨角色/部门泳道 + 正交交接连线（禁止单步骤跨双泳道）。
+
+   > **图解设计铁律（吸收自 `cathrynlavery/diagram-design`，MIT）**：① 每张图解仅允许 **1–2 个** `accent2` 焦点元素，其余退回 `accent1`/`text2`/`accent4`；② 零默认投影，改用细边框（`0.5–0.75pt`）与微底色（`lt2`）区分层级；③ 若布局本身已清晰表达关系，删掉多余连线；④ 漏斗宽度须按真实比例或有序递减，禁止欺骗性等宽。
 2. **72 个原生 `<a:custGeom>` 纯填充矢量图标注册表**（[scripts/icon_registry.js](../scripts/icon_registry.js) + [registry/icons_custgeom.json](../registry/icons_custgeom.json)）：
    - 由 `@tabler/icons` v3.56.0（**MIT License**，`Copyright (c) 2020-2026 Paweł Kuna`，`https://github.com/tabler/tabler-icons`）经离线 Stroke-to-Outline + 2D 布尔并集（[scripts/build_icon_registry.py](../scripts/build_icon_registry.py)）预编译为严格 Y-down 外环顺时针 / 内孔逆时针闭合填充路径；
    - 每个图标均为**单个原生 `<a:custGeom>` 纯填充形状**（`<a:solidFill><a:schemeClr/></a:solidFill>` + `<a:ln><a:noFill/></a:ln>`），任意缩放（`0.24in–4.0in`）笔触等比不变形、无 V09 线宽冲突、100% 支持一键换色（V23），元素前缀 `ICON_`；
    - 完整兼容原有 32 个业务图标 ID 并扩展 40 个高频财务/科技/供应链/咨询图标（共 72 个，同时支持直接传入 Tabler slug）；
    - **商用合规必做**：Tabler Icons 允许商用但不可免署名，商业交付包必须通过 `scripts/user_state.py render-third-party-notices` 随包附带 MIT 版权与许可声明原文（详见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）。
-3. **逐页原生演讲者备注、同基线数字锁排 & 可选原生切换**：
+3. **23 枚 Microsoft Fluent Emoji 3D 透明贴纸库（MIT）**（[assets/fluent_stickers/manifest.json](../assets/fluent_stickers/manifest.json)）：
+   - 精选 `rocket`、`sparkles`、`light_bulb`、`chart_increasing`、`trophy`、`robot` 等 23 枚高频透明 PNG，专供 `soft_pastel`（`S15`–`S17`）及轻潮风格 Layer-2 贴纸槽位使用；
+   - 声明式调用：`sticker: "fluent:rocket"` 或 `{ fluent: "rocket", slot: "cover_right" }`，`compile_deck.js` 自动嵌入并命名为 `IMG_可爱贴纸_FLUENT_<slug>`（通过 V11 透明度与面积 `≤22%` 校验）；
+   - **商用合规必做**：`user_state.py render-third-party-notices --pptx <out.pptx>` 与 `render-copyright --pptx <out.pptx>` 会自动检测内嵌贴纸并随包附带 `microsoft/fluentui-emoji` MIT 原文声明。
+4. **逐页原生演讲者备注、同基线数字锁排 & 可选原生切换**：
    - 使用 `addSlideNotes(slide, { script, editTip, dataTip })` 写入结构化原生备注；
    - 使用 `formatBaselineNumber(pres, value, unit, opts)`（或声明式 `baselineKpi`）在单段落多 Run 内锁排大数字与单位（如 `2.86` + `亿元`），杜绝跨框基线漂移；
    - 在 `polish_ooxml.py` 通过 `--transition fade|morph|push` 与 `--animate fade_in` 注入通过 `validate.py` OOXML 校验的原生切换（Morph 自动携带 `<mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback>`）。

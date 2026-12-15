@@ -36,6 +36,9 @@ const DIAGRAM_ATOMS = [
   "pyramid",
   "gantt",
   "nine_box",
+  "funnel",
+  "cycle",
+  "swimlane",
 ];
 
 function _r(n) {
@@ -1965,6 +1968,585 @@ function drawNineBoxGrid(slide, pres, opts = {}) {
   }
 }
 
+/**
+ * 12. FUNNEL ATOM — 3–5 Layer Conversion / Filtration Funnel with Aligned Side Annotations
+ *
+ * @param {object} slide
+ * @param {object} pres
+ * @param {object} opts
+ * @param {Array<{title:string, metric?:string, conversion?:string, desc?:string, ratio?:number, highlight?:boolean}>} opts.stages - Top (broadest) -> bottom (conversion), 3..5 items
+ */
+function drawFunnelStages(slide, pres, opts = {}) {
+  const C = pres.SchemeColor;
+  const S = pres.ShapeType;
+  const {
+    stages = [],
+    x = 0.667,
+    y = 2.22,
+    w = 12.0,
+    h = 3.44,
+  } = opts;
+
+  const list = Array.isArray(stages) ? stages.filter((s) => s && typeof s === "object").slice(0, 5) : [];
+  const n = list.length;
+  if (n < 2 || ![x, y, w, h].every((v) => Number.isFinite(Number(v))) || w < 6.4 || h < 1.2) return;
+
+  const funnelAreaW = Math.min(5.10, Math.max(2.4, w * 0.425));
+  const leaderGap = 0.42;
+  const infoX = x + funnelAreaW + leaderGap;
+  const infoW = Math.max(2.4, w - funnelAreaW - leaderGap);
+  const centerX = x + funnelAreaW / 2;
+
+  const vGap = 0.10;
+  const layerH = Math.max(0.42, (h - vGap * (n - 1)) / n);
+
+  // Editorial single-focal rule: at most 1 focal layer uses accent2 (explicit highlight, else bottom conversion layer)
+  let focalIdx = list.findIndex((st) => Boolean(st.highlight));
+  if (focalIdx < 0) focalIdx = n - 1;
+
+  list.forEach((stage, i) => {
+    const sy = y + i * (layerH + vGap);
+    const defaultFrac = 1.0 - (0.64 * i) / Math.max(1, n - 1);
+    const rawFrac = stage.ratio !== undefined && Number.isFinite(Number(stage.ratio)) ? Number(stage.ratio) : defaultFrac;
+    const frac = Math.max(0.32, Math.min(1.0, rawFrac));
+    const sw = Math.max(1.68, funnelAreaW * frac);
+    const sx = centerX - sw / 2;
+
+    const isFocal = i === focalIdx;
+    const fillCol = isFocal ? C.accent2 : i === 0 ? C.accent1 : i % 2 === 1 ? C.text2 : C.background2;
+    const txtCol = isFocal || i === 0 || i % 2 === 1 ? C.background1 : C.text1;
+
+    slide.addShape(S.trapezoid || S.rect, {
+      objectName: `DIAG_funnel_layer_bg_${i + 1}`,
+      x: _r(sx),
+      y: _r(sy),
+      w: _r(sw),
+      h: _r(layerH),
+      flipV: true,
+      fill: { color: fillCol },
+      line: fillCol === C.background2 ? { color: C.accent4, width: 0.75 } : { type: "none" },
+    });
+
+    const insideTxt = stage.metric ? `${stage.title || ""}  ${stage.metric}` : (stage.title || "");
+    slide.addText(insideTxt, {
+      objectName: `DIAG_funnel_layer_txt_${i + 1}`,
+      x: _r(sx + 0.12),
+      y: _r(sy + 0.04),
+      w: _r(Math.max(1.2, sw - 0.24)),
+      h: _r(layerH - 0.08),
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: txtCol,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    });
+
+    const midY = sy + layerH / 2;
+    const edgeRightX = sx + sw - 0.08;
+    _line(slide, pres, `DIAG_funnel_leader_${i + 1}`, edgeRightX, midY, infoX - 0.04, midY, isFocal ? C.accent2 : C.accent4, 0.75);
+
+    slide.addShape(S.rect, {
+      objectName: `DIAG_funnel_card_bg_${i + 1}`,
+      x: _r(infoX),
+      y: _r(sy),
+      w: _r(infoW),
+      h: _r(layerH),
+      fill: { color: isFocal ? C.background2 : C.background1 },
+      line: { color: isFocal ? C.accent2 : C.accent4, width: 0.75 },
+    });
+    slide.addShape(S.rect, {
+      objectName: `DIAG_funnel_card_bar_${i + 1}`,
+      x: _r(infoX),
+      y: _r(sy),
+      w: 0.08,
+      h: _r(layerH),
+      fill: { color: isFocal ? C.accent2 : C.accent1 },
+      line: { type: "none" },
+    });
+
+    const badge = stage.conversion || stage.metric || "";
+    const hasBadge = Boolean(badge);
+    slide.addText(stage.title || "", {
+      objectName: `DIAG_funnel_card_title_${i + 1}`,
+      x: _r(infoX + 0.20),
+      y: _r(sy + 0.06),
+      w: _r(hasBadge ? infoW - 2.05 : infoW - 0.32),
+      h: 0.26,
+      fontFace: FONT_MINOR,
+      fontSize: 13,
+      bold: true,
+      color: C.text1,
+      valign: "middle",
+      margin: 0,
+    });
+    if (hasBadge) {
+      slide.addText(String(badge), {
+        objectName: `DIAG_funnel_card_metric_${i + 1}`,
+        x: _r(infoX + infoW - 1.78),
+        y: _r(sy + 0.06),
+        w: 1.62,
+        h: 0.26,
+        fontFace: FONT_MINOR,
+        fontSize: 12,
+        bold: true,
+        color: isFocal ? C.text1 : C.accent1,
+        align: "right",
+        valign: "middle",
+        margin: 0,
+      });
+    }
+    if (stage.desc) {
+      slide.addText(stage.desc, {
+        objectName: `DIAG_funnel_card_desc_${i + 1}`,
+        x: _r(infoX + 0.20),
+        y: _r(sy + 0.34),
+        w: _r(infoW - 0.32),
+        h: _r(Math.max(0.24, layerH - 0.38)),
+        fontFace: FONT_MINOR,
+        fontSize: 12,
+        color: C.accent3,
+        valign: "middle",
+        margin: 0,
+      });
+    }
+  });
+}
+
+/**
+ * 13. CYCLE ATOM — 3–6 Station Reinforcing Flywheel / Operating Loop with Shared Center Hub
+ *
+ * @param {object} slide
+ * @param {object} pres
+ * @param {object} opts
+ * @param {{title:string, subtitle?:string}} [opts.hub]
+ * @param {Array<{title:string, desc?:string, metric?:string, highlight?:boolean}>} opts.stations - 3..6 clockwise nodes starting from top
+ */
+function drawCycleFlywheel(slide, pres, opts = {}) {
+  const C = pres.SchemeColor;
+  const S = pres.ShapeType;
+  const {
+    hub = { title: "增长飞轮", subtitle: "持续沉淀复用" },
+    stations = [],
+    x = 0.667,
+    y = 2.20,
+    w = 12.0,
+    h = 3.48,
+  } = opts;
+
+  const list = Array.isArray(stations) ? stations.filter((s) => s && typeof s === "object").slice(0, 6) : [];
+  const n = list.length;
+  if (n < 3 || ![x, y, w, h].every((v) => Number.isFinite(Number(v))) || w < 7.2 || h < 2.2) return;
+
+  const wheelW = Math.min(7.00, Math.max(4.4, w * 0.58));
+  const panelGap = 0.36;
+  const panelX = x + wheelW + panelGap;
+  const panelW = Math.max(2.2, w - wheelW - panelGap);
+
+  const cx = x + wheelW / 2;
+  const cy = y + h / 2;
+  const stationW = n >= 5 ? 1.86 : 2.04;
+  const stationH = n >= 5 ? 0.64 : 0.70;
+  const rx = Math.max(0.8, wheelW / 2 - stationW / 2 - 0.14);
+  const ry = Math.max(0.6, h / 2 - stationH / 2 - 0.08);
+
+  const hubW = 2.08;
+  const hubH = 0.88;
+
+  // Helper: point on rectangle boundary along direction (dx, dy) from center
+  const rectBoundary = (rcx, rcy, rw, rh, dx, dy) => {
+    const hw = rw / 2;
+    const hh = rh / 2;
+    const tx = Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity;
+    const ty = Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : Infinity;
+    const t = Math.min(tx, ty);
+    return { x: rcx + dx * t, y: rcy + dy * t };
+  };
+
+  const nodes = list.map((st, idx) => {
+    const theta = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
+    const ncx = cx + rx * Math.cos(theta);
+    const ncy = cy + ry * Math.sin(theta);
+    return {
+      st,
+      idx,
+      cx: ncx,
+      cy: ncy,
+      x: ncx - stationW / 2,
+      y: ncy - stationH / 2,
+      focal: Boolean(st.highlight),
+    };
+  });
+  if (!nodes.some((nd) => nd.focal)) {
+    nodes[0].focal = true;
+  }
+
+  // Draw clockwise ring connectors and dashed radial write-back spokes first (sit behind boxes)
+  nodes.forEach((nd, idx) => {
+    const next = nodes[(idx + 1) % n];
+    const vx = next.cx - nd.cx;
+    const vy = next.cy - nd.cy;
+    const vlen = Math.hypot(vx, vy) || 1;
+    const ux = vx / vlen;
+    const uy = vy / vlen;
+    const p1 = rectBoundary(nd.cx, nd.cy, stationW + 0.08, stationH + 0.08, ux, uy);
+    const p2 = rectBoundary(next.cx, next.cy, stationW + 0.12, stationH + 0.12, -ux, -uy);
+    _line(slide, pres, `DIAG_cycle_arc_${idx + 1}`, p1.x, p1.y, p2.x, p2.y, C.accent1, 1.0, {
+      endArrowType: "triangle",
+    });
+
+    // Dashed radial spoke toward shared center hub
+    const sx = cx - nd.cx;
+    const sy = cy - nd.cy;
+    const slen = Math.hypot(sx, sy) || 1;
+    const sux = sx / slen;
+    const suy = sy / slen;
+    const sp1 = rectBoundary(nd.cx, nd.cy, stationW + 0.06, stationH + 0.06, sux, suy);
+    const sp2 = rectBoundary(cx, cy, hubW + 0.14, hubH + 0.14, -sux, -suy);
+    _line(slide, pres, `DIAG_cycle_spoke_${idx + 1}`, sp1.x, sp1.y, sp2.x, sp2.y, C.accent4, 0.75, {
+      dashType: "dash",
+      endArrowType: "triangle",
+    });
+  });
+
+  // Central Hub
+  slide.addShape(S.rect, {
+    objectName: "DIAG_cycle_hub_bg",
+    x: _r(cx - hubW / 2),
+    y: _r(cy - hubH / 2),
+    w: _r(hubW),
+    h: _r(hubH),
+    fill: { color: C.accent1 },
+    line: { type: "none" },
+  });
+  slide.addText(
+    hub.subtitle
+      ? [
+          { text: hub.title || "核心枢纽", options: { fontFace: FONT_MINOR, fontSize: 13, bold: true, color: C.background1, breakLine: true } },
+          { text: hub.subtitle, options: { fontFace: FONT_MINOR, fontSize: 12, color: C.background2 } },
+        ]
+      : hub.title || "核心枢纽",
+    {
+      objectName: "DIAG_cycle_hub_txt",
+      x: _r(cx - hubW / 2 + 0.10),
+      y: _r(cy - hubH / 2 + 0.06),
+      w: _r(hubW - 0.20),
+      h: _r(hubH - 0.12),
+      fontFace: FONT_MINOR,
+      fontSize: 13,
+      bold: true,
+      color: C.background1,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    }
+  );
+
+  // Station Cards
+  nodes.forEach((nd, idx) => {
+    const isFocal = nd.focal;
+    slide.addShape(S.rect, {
+      objectName: `DIAG_cycle_node_bg_${idx + 1}`,
+      x: _r(nd.x),
+      y: _r(nd.y),
+      w: _r(stationW),
+      h: _r(stationH),
+      fill: { color: isFocal ? C.background2 : C.background1 },
+      line: { color: isFocal ? C.accent2 : C.accent4, width: isFocal ? 1.25 : 0.75 },
+    });
+    slide.addShape(S.rect, {
+      objectName: `DIAG_cycle_node_bar_${idx + 1}`,
+      x: _r(nd.x),
+      y: _r(nd.y),
+      w: _r(stationW),
+      h: 0.06,
+      fill: { color: isFocal ? C.accent2 : C.accent1 },
+      line: { type: "none" },
+    });
+
+    const nodeText = nd.st.metric ? `${nd.st.title || ""}\n${nd.st.metric}` : nd.st.title || "";
+    slide.addText(nodeText, {
+      objectName: `DIAG_cycle_node_txt_${idx + 1}`,
+      x: _r(nd.x + 0.08),
+      y: _r(nd.y + 0.08),
+      w: _r(stationW - 0.16),
+      h: _r(stationH - 0.12),
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: C.text1,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    });
+  });
+
+  // Right-hand structured takeaway panel
+  const rowGap = 0.10;
+  const rowH = (h - rowGap * (n - 1)) / n;
+  nodes.forEach((nd, idx) => {
+    const ryPos = y + idx * (rowH + rowGap);
+    const isFocal = nd.focal;
+    slide.addShape(S.rect, {
+      objectName: `DIAG_cycle_panel_bg_${idx + 1}`,
+      x: _r(panelX),
+      y: _r(ryPos),
+      w: _r(panelW),
+      h: _r(rowH),
+      fill: { color: isFocal ? C.background2 : C.background1 },
+      line: { color: isFocal ? C.accent2 : C.accent4, width: 0.75 },
+    });
+    slide.addShape(S.rect, {
+      objectName: `DIAG_cycle_panel_bar_${idx + 1}`,
+      x: _r(panelX),
+      y: _r(ryPos),
+      w: 0.07,
+      h: _r(rowH),
+      fill: { color: isFocal ? C.accent2 : C.accent1 },
+      line: { type: "none" },
+    });
+    const line1 = nd.st.metric ? `${nd.st.title || ""}  ·  ${nd.st.metric}` : (nd.st.title || "");
+    slide.addText(
+      nd.st.desc
+        ? [
+            { text: line1, options: { fontFace: FONT_MINOR, fontSize: 12, bold: true, color: C.text1, breakLine: true } },
+            { text: nd.st.desc, options: { fontFace: FONT_MINOR, fontSize: 12, color: C.accent3 } },
+          ]
+        : line1,
+      {
+        objectName: `DIAG_cycle_panel_txt_${idx + 1}`,
+        x: _r(panelX + 0.16),
+        y: _r(ryPos + 0.04),
+        w: _r(panelW - 0.24),
+        h: _r(rowH - 0.08),
+        fontFace: FONT_MINOR,
+        fontSize: 12,
+        bold: true,
+        color: C.text1,
+        valign: "middle",
+        margin: 0,
+      }
+    );
+  });
+}
+
+/**
+ * 14. SWIMLANE ATOM — Cross-Functional Process Swimlane with Role Lanes & Handoffs
+ *
+ * @param {object} slide
+ * @param {object} pres
+ * @param {object} opts
+ * @param {string[]} [opts.stages] - Stage column headers (3..5), e.g. ["需求收集","评审排期","研发联调","灰度发布"]
+ * @param {Array<{role:string, steps:Array<{col:number, title:string, desc?:string, highlight?:boolean}>}>} opts.lanes - 2..4 lanes
+ */
+function drawSwimlaneProcess(slide, pres, opts = {}) {
+  const C = pres.SchemeColor;
+  const S = pres.ShapeType;
+  const {
+    stages = ["阶段一", "阶段二", "阶段三", "阶段四"],
+    lanes = [],
+    x = 0.667,
+    y = 2.18,
+    w = 12.0,
+    h = 3.52,
+  } = opts;
+
+  const lList = Array.isArray(lanes) ? lanes.filter((l) => l && typeof l === "object").slice(0, 4) : [];
+  const sList = Array.isArray(stages) ? stages.slice(0, 5) : [];
+  if (lList.length < 2 || sList.length < 2 || ![x, y, w, h].every((v) => Number.isFinite(Number(v))) || w < 5.0 || h < 1.8) return;
+
+  const roleColW = Math.min(1.75, Math.max(1.1, w * 0.18));
+  const hdrH = 0.34;
+  const stageAreaX = x + roleColW;
+  const stageAreaW = Math.max(2.5, w - roleColW);
+  const colW = stageAreaW / sList.length;
+  const bodyY = y + hdrH;
+  const bodyH = Math.max(1.2, h - hdrH);
+  const laneH = bodyH / lList.length;
+
+  // Stage column headers
+  slide.addText("责任角色", {
+    objectName: "DIAG_swim_hdr_role",
+    x: _r(x),
+    y: _r(y),
+    w: _r(roleColW - 0.08),
+    h: _r(hdrH),
+    fontFace: FONT_MINOR,
+    fontSize: 12,
+    bold: true,
+    color: C.accent3,
+    align: "left",
+    valign: "middle",
+    margin: 0,
+  });
+
+  sList.forEach((stName, ci) => {
+    const cx = stageAreaX + ci * colW;
+    slide.addShape(S.rect, {
+      objectName: `DIAG_swim_hdr_bg_${ci + 1}`,
+      x: _r(cx + 0.04),
+      y: _r(y),
+      w: _r(colW - 0.08),
+      h: _r(hdrH),
+      fill: { color: C.background2 },
+      line: { color: C.accent4, width: 0.5 },
+    });
+    slide.addText(String(stName), {
+      objectName: `DIAG_swim_hdr_txt_${ci + 1}`,
+      x: _r(cx + 0.08),
+      y: _r(y),
+      w: _r(colW - 0.16),
+      h: _r(hdrH),
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: C.text1,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    });
+  });
+
+  // Collect placed steps in global column sequence for clean handoff arrows
+  const placed = [];
+
+  lList.forEach((lane, li) => {
+    const ly = bodyY + li * laneH;
+    // Top lane divider
+    _line(slide, pres, `DIAG_swim_div_${li + 1}`, x, ly, x + w, ly, C.accent4, 0.5);
+
+    // Role label container on left
+    slide.addShape(S.rect, {
+      objectName: `DIAG_swim_role_bg_${li + 1}`,
+      x: _r(x),
+      y: _r(ly + 0.06),
+      w: _r(roleColW - 0.10),
+      h: _r(laneH - 0.12),
+      fill: { color: C.background2 },
+      line: { color: C.accent4, width: 0.5 },
+    });
+    slide.addText(lane.role || `角色 ${li + 1}`, {
+      objectName: `DIAG_swim_role_txt_${li + 1}`,
+      x: _r(x + 0.08),
+      y: _r(ly + 0.08),
+      w: _r(roleColW - 0.26),
+      h: _r(laneH - 0.16),
+      fontFace: FONT_MINOR,
+      fontSize: 12,
+      bold: true,
+      color: C.text1,
+      align: "center",
+      valign: "middle",
+      margin: 0,
+    });
+
+    (Array.isArray(lane.steps) ? lane.steps : []).forEach((step, si) => {
+      if (!step || typeof step !== "object") return;
+      const rawCol = step.col !== undefined ? Number(step.col) : si;
+      const safeCol = Number.isFinite(rawCol) ? Math.round(rawCol) : si;
+      const colIdx = Math.max(0, Math.min(sList.length - 1, safeCol));
+      const bx = stageAreaX + colIdx * colW + 0.12;
+      const bw = Math.max(0.60, colW - 0.24);
+      const bh = Math.max(0.32, Math.min(laneH - 0.18, 0.88));
+      const by = ly + (laneH - bh) / 2;
+      placed.push({
+        li,
+        colIdx,
+        cx: bx + bw / 2,
+        cy: by + bh / 2,
+        left: bx,
+        right: bx + bw,
+        top: by,
+        bottom: by + bh,
+        highlight: Boolean(step.highlight),
+        step,
+      });
+    });
+  });
+
+  // Bottom closing divider
+  _line(slide, pres, `DIAG_swim_div_bottom`, x, bodyY + bodyH, x + w, bodyY + bodyH, C.accent4, 0.5);
+
+  // Sort placed steps by stage column then lane index, draw handoff connectors first
+  placed.sort((a, b) => a.colIdx - b.colIdx || a.li - b.li);
+  for (let k = 0; k < placed.length - 1; k++) {
+    const cur = placed[k];
+    const nxt = placed[k + 1];
+    const isCrossLane = cur.li !== nxt.li;
+    if (cur.colIdx === nxt.colIdx) {
+      // Vertical handoff in same stage column
+      const y1 = cur.cy < nxt.cy ? cur.bottom : cur.top;
+      const y2 = cur.cy < nxt.cy ? nxt.top : nxt.bottom;
+      _line(slide, pres, `DIAG_swim_arrow_${k + 1}`, cur.cx, y1, nxt.cx, y2, isCrossLane ? C.accent2 : C.accent3, 0.75, {
+        endArrowType: "triangle",
+      });
+    } else {
+      // L-shaped orthogonal connector from right edge of cur to left edge of nxt
+      const midX = (cur.right + nxt.left) / 2;
+      if (!isCrossLane) {
+        _line(slide, pres, `DIAG_swim_arrow_${k + 1}`, cur.right, cur.cy, nxt.left, nxt.cy, C.accent3, 0.75, {
+          endArrowType: "triangle",
+        });
+      } else {
+        const elbowCol = cur.highlight || nxt.highlight ? C.accent2 : C.accent1;
+        _line(slide, pres, `DIAG_swim_arrow_h1_${k + 1}`, cur.right, cur.cy, midX, cur.cy, elbowCol, 0.75);
+        _line(slide, pres, `DIAG_swim_arrow_v_${k + 1}`, midX, cur.cy, midX, nxt.cy, elbowCol, 0.75);
+        _line(slide, pres, `DIAG_swim_arrow_h2_${k + 1}`, midX, nxt.cy, nxt.left, nxt.cy, elbowCol, 0.75, {
+          endArrowType: "triangle",
+        });
+      }
+    }
+  }
+
+  // Draw step cards above connectors
+  placed.forEach((p, idx) => {
+    const isFocal = p.highlight;
+    const bw = p.right - p.left;
+    const bh = p.bottom - p.top;
+    slide.addShape(S.rect, {
+      objectName: `DIAG_swim_step_bg_${idx + 1}`,
+      x: _r(p.left),
+      y: _r(p.top),
+      w: _r(bw),
+      h: _r(bh),
+      fill: { color: isFocal ? C.background2 : C.background1 },
+      line: { color: isFocal ? C.accent2 : C.accent4, width: isFocal ? 1.25 : 0.75 },
+    });
+    slide.addShape(S.rect, {
+      objectName: `DIAG_swim_step_bar_${idx + 1}`,
+      x: _r(p.left),
+      y: _r(p.top),
+      w: _r(bw),
+      h: 0.05,
+      fill: { color: isFocal ? C.accent2 : C.accent1 },
+      line: { type: "none" },
+    });
+    slide.addText(
+      p.step.desc
+        ? [
+            { text: p.step.title || "", options: { fontFace: FONT_MINOR, fontSize: 12, bold: true, color: C.text1, breakLine: true } },
+            { text: p.step.desc, options: { fontFace: FONT_MINOR, fontSize: 12, color: C.accent3 } },
+          ]
+        : p.step.title || "",
+      {
+        objectName: `DIAG_swim_step_txt_${idx + 1}`,
+        x: _r(p.left + 0.08),
+        y: _r(p.top + 0.07),
+        w: _r(bw - 0.16),
+        h: _r(bh - 0.10),
+        fontFace: FONT_MINOR,
+        fontSize: 12,
+        bold: true,
+        color: C.text1,
+        align: "center",
+        valign: "middle",
+        margin: 0,
+      }
+    );
+  });
+}
+
 module.exports = {
   DIAGRAM_ATOMS,
   addSlideNotes,
@@ -1979,4 +2561,7 @@ module.exports = {
   drawPyramidModel,
   drawGanttTimeline,
   drawNineBoxGrid,
+  drawFunnelStages,
+  drawCycleFlywheel,
+  drawSwimlaneProcess,
 };

@@ -200,13 +200,16 @@ def main():
     else:
         print(f"[WARN] {fc_conf} not found (on non-Apple-Silicon systems verify system fontconfig)")
 
-    # 6. macOS CoreText font registration for Source Han Serif CN & Source Han Sans CN
+    # 6. macOS CoreText font registration for Source Han Serif CN & Source Han Sans CN (+ optional OSS fonts)
     if sys.platform == "darwin" and shutil.which("atsutil"):
         res = subprocess.run(["atsutil", "fonts", "-list"], capture_output=True, text=True)
         out = res.stdout or ""
         for fname in ("Source Han Sans CN", "Source Han Serif CN"):
             present = fname in out
             print(f"[{'PASS' if present else 'WARN'}] macOS Font registered: {fname}")
+        for opt_font in ("Maple Mono CN", "Mona Sans", "Departure Mono"):
+            present = opt_font in out
+            print(f"[{'PASS' if present else 'INFO'}] Optional OSS Font registered: {opt_font}")
 
     # 7. Bundled OOXML engine & polish_ooxml.py
     scripts_dir = Path(__file__).resolve().parent

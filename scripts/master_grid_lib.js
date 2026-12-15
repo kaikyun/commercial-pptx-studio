@@ -50,6 +50,9 @@ const {
   drawPyramidModel,
   drawGanttTimeline,
   drawNineBoxGrid,
+  drawFunnelStages,
+  drawCycleFlywheel,
+  drawSwimlaneProcess,
 } = require("./diagram_atoms.js");
 const { ICON_NAMES, addIcon, listIcons } = require("./icon_registry.js");
 const {
@@ -83,7 +86,7 @@ function span(c1, c2) {
 }
 
 // ============================================================================
-// All 17 Commercial Theme Presets Loaded Dynamically from registry/styles.json
+// All 22 Commercial Theme Presets Loaded Dynamically from registry/styles.json
 // (WCAG AA/AAA Calibrated, 12 OOXML Slots, Polarity & Grammar Metadata Included)
 // ============================================================================
 const PRESET_THEMES = (() => {
@@ -1736,6 +1739,9 @@ module.exports = {
   drawPyramidModel,
   drawGanttTimeline,
   drawNineBoxGrid,
+  drawFunnelStages,
+  drawCycleFlywheel,
+  drawSwimlaneProcess,
   ICON_NAMES,
   addIcon,
   listIcons,
