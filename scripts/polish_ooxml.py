@@ -1002,6 +1002,79 @@ def _insert_slide_child(root, el, before_tags):
     root.append(el)
 
 
+MOTION_PERSONALITIES = {
+    "premium": {
+        "transition": "fade",
+        "transition_speed": "med",
+        "transition_ms": 500,
+        "animate_dur_ms": 480,
+        "animate_stagger_ms": 140,
+        "max_stagger_total_ms": 700,
+        "skip_cover_animate": True,
+    },
+    "corporate": {
+        "transition": "morph",
+        "transition_speed": "med",
+        "transition_ms": 600,
+        "animate_dur_ms": 360,
+        "animate_stagger_ms": 120,
+        "max_stagger_total_ms": 700,
+        "skip_cover_animate": True,
+    },
+    "playful": {
+        "transition": "fade",
+        "transition_speed": "fast",
+        "transition_ms": 400,
+        "animate_dur_ms": 320,
+        "animate_stagger_ms": 100,
+        "max_stagger_total_ms": 650,
+        "skip_cover_animate": True,
+    },
+    "energetic": {
+        "transition": "push",
+        "transition_speed": "fast",
+        "transition_ms": 350,
+        "animate_dur_ms": 260,
+        "animate_stagger_ms": 90,
+        "max_stagger_total_ms": 600,
+        "skip_cover_animate": True,
+    },
+}
+
+
+def resolve_motion_config(
+    motion_personality="none",
+    transition="none",
+    transition_speed=None,
+    transition_ms=None,
+    animate_dur_ms=None,
+    animate_stagger_ms=None,
+    animate_max_total_ms=None,
+    animate_include_cover=False,
+):
+    """Resolve unified motion language parameters from optional motion_personality preset + explicit CLI overrides."""
+    preset = MOTION_PERSONALITIES.get(motion_personality or "none")
+    eff_transition = transition
+    if eff_transition == "auto":
+        eff_transition = preset["transition"] if preset else "fade"
+    eff_speed = transition_speed if transition_speed is not None else (preset["transition_speed"] if preset else "med")
+    eff_tr_ms = transition_ms if transition_ms is not None else (preset["transition_ms"] if preset else 700)
+    eff_dur_ms = animate_dur_ms if animate_dur_ms is not None else (preset["animate_dur_ms"] if preset else 420)
+    eff_stagger = animate_stagger_ms if animate_stagger_ms is not None else (preset["animate_stagger_ms"] if preset else 140)
+    eff_max_total = animate_max_total_ms if animate_max_total_ms is not None else (preset["max_stagger_total_ms"] if preset else 700)
+    skip_cover_anim = not animate_include_cover
+    return {
+        "personality": motion_personality if preset else "none",
+        "transition": eff_transition,
+        "transition_speed": eff_speed,
+        "transition_ms": int(eff_tr_ms),
+        "animate_dur_ms": int(eff_dur_ms),
+        "animate_stagger_ms": int(eff_stagger),
+        "max_stagger_total_ms": int(eff_max_total),
+        "skip_cover_animate": skip_cover_anim,
+    }
+
+
 def apply_slide_transition(root, transition_kind, speed="med", dur_ms=700):
     """Idempotently inject XSD-valid native slide transition (fade, push, or Morph with Fallback)."""
     if not transition_kind or transition_kind == "none":
@@ -1244,7 +1317,15 @@ def _group_animation_targets(spTree, layout_name="", layout_ph_boxes=None):
         for k in range(1, 4):
             add_group(by_names(f"PH_KPI标签_{k}", f"PH_KPI同比_{k}", f"PH_KPI数字_{k}"))
 
-    elif layout_name.startswith(("L05_", "L09_")):
+    elif layout_name.startswith("L05_"):
+        # Visual-importance hierarchy: Hero KPI anchor -> Primary chart/visual -> Supporting bullets
+        add_group(by_names("PH_KPI数字", "PH_KPI标签"))
+        visuals = [e for e in elems if e["spid"] not in assigned and (e["tag"] in ("graphicFrame", "pic") or e["name"].startswith("FIX_"))]
+        visuals.sort(key=lambda e: (round(e["x"], 2), round(e["y"], 2)))
+        add_group(visuals)
+        add_group(by_names("PH_正文"))
+
+    elif layout_name.startswith("L09_"):
         add_group(by_names("PH_KPI数字", "PH_KPI标签"))
         add_group(by_names("PH_正文"))
         visuals = [e for e in elems if e["spid"] not in assigned and (e["tag"] in ("graphicFrame", "pic") or e["name"].startswith("FIX_"))]
@@ -1325,16 +1406,23 @@ def apply_restrained_animation(
     root,
     mode="none",
     trigger="auto",
-    dur_ms=450,
-    stagger_ms=180,
+    dur_ms=420,
+    stagger_ms=140,
+    max_total_ms=700,
+    skip_cover=True,
     layout_name="",
     layout_ph_boxes=None,
 ):
-    """Idempotently inject XSD-valid, reading-order logical-group fade-in entrance timing.
+    """Idempotently inject XSD-valid, visual-hierarchy logical-group fade-in entrance timing.
 
+    - Restraint (motion-art-direction): cover slides (L01_/AL01_) remain static on arrival by default
+      unless skip_cover=False so opening frame lands with full impact.
+    - Total Stagger Cap (animation-principles): in `auto` mode, effective per-group stagger is
+      automatically compressed when (N - 1) * stagger_ms > max_total_ms (default 700ms, floor 40ms)
+      so dense slides never feel sluggish.
     - In `auto` mode: wraps all logical blocks in ONE auto-starting mainSeq container (`delay="0"`),
-      where Group 0 starts at `0ms` (`afterEffect`, siblings `withEffect`), Group 1 at `stagger_ms`
-      (`withEffect`), Group 2 at `2 * stagger_ms`, etc. — smooth cascading reveal with zero clicks.
+      where Group 0 starts at `0ms` (`afterEffect`, siblings `withEffect`), Group 1 at `eff_stagger`
+      (`withEffect`), Group 2 at `2 * eff_stagger`, etc. — smooth cascading reveal with zero clicks.
     - In `click` mode: creates one `delay="indefinite"` click group per logical block (`clickEffect`
       for the first element + `withEffect` for co-grouped elements so one click reveals one block).
     """
@@ -1343,6 +1431,9 @@ def apply_restrained_animation(
 
     for tm in list(root.findall(f"{P}timing")):
         root.remove(tm)
+
+    if skip_cover and layout_name.startswith(("L01_", "AL01_", "A01_")):
+        return
 
     spTree = root.find(f".//{P}spTree")
     if spTree is None:
@@ -1399,8 +1490,13 @@ def apply_restrained_animation(
         etree.SubElement(st2, f"{P}cond", delay="0")
         ch2 = etree.SubElement(cTn2, f"{P}childTnLst")
 
+        n_groups = len(groups)
+        eff_stagger = int(stagger_ms)
+        if n_groups >= 2 and max_total_ms and (n_groups - 1) * eff_stagger > int(max_total_ms):
+            eff_stagger = max(40, int(int(max_total_ms) // (n_groups - 1)))
+
         for g_idx, grp in enumerate(groups):
-            delay_ms = g_idx * int(stagger_ms)
+            delay_ms = g_idx * eff_stagger
             for m_idx, spid in enumerate(grp):
                 ntype = "afterEffect" if (g_idx == 0 and m_idx == 0) else "withEffect"
                 _append_fade_effect_par(ch2, spid, ntype, delay_ms, dur_ms, nid_box)
@@ -1506,18 +1602,39 @@ def polish_pptx(
     minor_font,
     layout_ph_order,
     transition="none",
-    transition_speed="med",
-    transition_ms=700,
+    transition_speed=None,
+    transition_ms=None,
     transition_skip_cover=False,
     animate="none",
     animate_trigger="auto",
-    animate_stagger_ms=180,
+    animate_dur_ms=None,
+    animate_stagger_ms=None,
+    animate_max_total_ms=None,
+    animate_include_cover=False,
+    motion_personality="none",
     animate_only=False,
     theme_obj=None,
     out_path=None,
     theme_only=False,
     bento_effects=False,
 ):
+    motion_cfg = resolve_motion_config(
+        motion_personality=motion_personality,
+        transition=transition,
+        transition_speed=transition_speed,
+        transition_ms=transition_ms,
+        animate_dur_ms=animate_dur_ms,
+        animate_stagger_ms=animate_stagger_ms,
+        animate_max_total_ms=animate_max_total_ms,
+        animate_include_cover=animate_include_cover,
+    )
+    eff_transition = motion_cfg["transition"]
+    eff_tr_speed = motion_cfg["transition_speed"]
+    eff_tr_ms = motion_cfg["transition_ms"]
+    eff_anim_dur = motion_cfg["animate_dur_ms"]
+    eff_anim_stagger = motion_cfg["animate_stagger_ms"]
+    eff_anim_max_total = motion_cfg["max_stagger_total_ms"]
+    eff_skip_cover_anim = motion_cfg["skip_cover_animate"]
     # Step 1: Validate --theme JSON inputs before opening or writing any file
     if theme_obj is not None:
         validate_theme_obj(theme_obj)
@@ -1625,15 +1742,18 @@ def polish_pptx(
                         root = etree.fromstring(data)
                         slide_num_m = re.search(r"slide(\d+)\.xml$", name)
                         s_num = int(slide_num_m.group(1)) if slide_num_m else 1
-                        if transition != "none" and not (transition_skip_cover and s_num == 1):
-                            apply_slide_transition(root, transition, speed=transition_speed, dur_ms=transition_ms)
+                        if eff_transition != "none" and not (transition_skip_cover and s_num == 1):
+                            apply_slide_transition(root, eff_transition, speed=eff_tr_speed, dur_ms=eff_tr_ms)
                         if animate != "none":
                             lay_path = slide_to_layout.get(name, "")
                             apply_restrained_animation(
                                 root,
                                 mode=animate,
                                 trigger=animate_trigger,
-                                stagger_ms=animate_stagger_ms,
+                                dur_ms=eff_anim_dur,
+                                stagger_ms=eff_anim_stagger,
+                                max_total_ms=eff_anim_max_total,
+                                skip_cover=eff_skip_cover_anim,
                                 layout_name=layout_titles.get(lay_path, ""),
                                 layout_ph_boxes=layout_ph_boxes.get(lay_path),
                             )
@@ -1815,15 +1935,18 @@ def polish_pptx(
                     if re.match(r"^ppt/slides/slide\d+\.xml$", name):
                         slide_num_m = re.search(r"slide(\d+)\.xml$", name)
                         s_num = int(slide_num_m.group(1)) if slide_num_m else 1
-                        if transition != "none" and not (transition_skip_cover and s_num == 1):
-                            apply_slide_transition(root, transition, speed=transition_speed, dur_ms=transition_ms)
+                        if eff_transition != "none" and not (transition_skip_cover and s_num == 1):
+                            apply_slide_transition(root, eff_transition, speed=eff_tr_speed, dur_ms=eff_tr_ms)
                         if animate != "none":
                             lay_path = slide_to_layout.get(name, "")
                             apply_restrained_animation(
                                 root,
                                 mode=animate,
                                 trigger=animate_trigger,
-                                stagger_ms=animate_stagger_ms,
+                                dur_ms=eff_anim_dur,
+                                stagger_ms=eff_anim_stagger,
+                                max_total_ms=eff_anim_max_total,
+                                skip_cover=eff_skip_cover_anim,
                                 layout_name=layout_titles.get(lay_path, ""),
                                 layout_ph_boxes=layout_ph_boxes.get(lay_path),
                             )
@@ -1856,10 +1979,12 @@ def polish_pptx(
         extras.append("theme_only")
     if bento_effects and not theme_only:
         extras.append("bento_effects")
-    if transition != "none" and not theme_only:
-        extras.append(f"transition={transition}")
+    if motion_cfg["personality"] != "none" and not theme_only and (eff_transition != "none" or animate != "none"):
+        extras.append(f"motion={motion_cfg['personality']}")
+    if eff_transition != "none" and not theme_only:
+        extras.append(f"transition={eff_transition}({eff_tr_speed})")
     if animate != "none" and not theme_only:
-        extras.append(f"animate={animate}({animate_trigger})")
+        extras.append(f"animate={animate}({animate_trigger},dur={eff_anim_dur}ms,cap<={eff_anim_max_total}ms)")
     suffix = f" [{', '.join(extras)}]" if extras else ""
     print(f"Polished OOXML successfully: {target_path}{suffix}")
 
@@ -1875,13 +2000,17 @@ def main():
     parser.add_argument("--major-font", default=None, help="Override major font (defaults to theme.headFontFace or 'Source Han Serif CN')")
     parser.add_argument("--minor-font", default=None, help="Override minor font (defaults to theme.bodyFontFace or 'Source Han Sans CN')")
     parser.add_argument("--ph-map-json", help="Optional JSON overriding layout placeholder order map")
-    parser.add_argument("--transition", choices=["none", "fade", "morph", "push"], default="none", help="Optional native slide transition")
-    parser.add_argument("--transition-speed", choices=["slow", "med", "fast"], default="med")
-    parser.add_argument("--transition-ms", type=int, default=700, help="Transition duration in ms (for Morph p14:dur)")
+    parser.add_argument("--motion-personality", choices=["none", "premium", "corporate", "playful", "energetic"], default="none", help="Unified motion language preset (motion-art-direction)")
+    parser.add_argument("--transition", choices=["none", "auto", "fade", "morph", "push"], default="none", help="Optional native slide transition ('auto' follows --motion-personality)")
+    parser.add_argument("--transition-speed", choices=["slow", "med", "fast"], default=None)
+    parser.add_argument("--transition-ms", type=int, default=None, help="Transition duration in ms (for Morph p14:dur)")
     parser.add_argument("--transition-skip-cover", action="store_true", help="Do not apply transition to slide 1 (cover)")
     parser.add_argument("--animate", choices=["none", "fade_in"], default="none", help="Optional minimal entrance animation")
     parser.add_argument("--animate-trigger", choices=["auto", "click"], default="auto")
-    parser.add_argument("--animate-stagger-ms", type=int, default=180, help="Per-logical-block stagger delay in ms (default: 180)")
+    parser.add_argument("--animate-dur-ms", type=int, default=None, help="Per-block fade-in duration in ms")
+    parser.add_argument("--animate-stagger-ms", type=int, default=None, help="Base per-logical-block stagger delay in ms")
+    parser.add_argument("--animate-max-total-ms", type=int, default=None, help="Cap total stagger span per slide in ms (default: 700)")
+    parser.add_argument("--animate-include-cover", action="store_true", help="Also animate cover slide (default keeps L01/AL01 cover static on arrival)")
     parser.add_argument("--animate-only", action="store_true", help="Only rewrite slide entrance timing (and optional transition), preserving all charts/themes/visuals verbatim")
     args = parser.parse_args()
 
@@ -1903,7 +2032,11 @@ def main():
             transition_skip_cover=args.transition_skip_cover,
             animate=args.animate,
             animate_trigger=args.animate_trigger,
+            animate_dur_ms=args.animate_dur_ms,
             animate_stagger_ms=args.animate_stagger_ms,
+            animate_max_total_ms=args.animate_max_total_ms,
+            animate_include_cover=args.animate_include_cover,
+            motion_personality=args.motion_personality,
             animate_only=args.animate_only,
             theme_obj=theme_obj,
             out_path=args.out_path,

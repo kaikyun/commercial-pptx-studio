@@ -10,7 +10,17 @@
       "allow_roundrect": false,
       "enforce_swiss_grid": true,
       "require_header_line": true,
-      "allow_subtle_effects": false
+      "allow_subtle_effects": false,
+      "motion_personality": "premium",
+      "motion_preset": {
+        "transition": "fade",
+        "transition_speed": "med",
+        "transition_ms": 500,
+        "animate_dur_ms": 480,
+        "animate_stagger_ms": 140,
+        "max_stagger_total_ms": 700,
+        "skip_cover_animate": true
+      }
     },
     "keynote_bento": {
       "verify_key": "bento",
@@ -20,7 +30,17 @@
       "allow_roundrect": true,
       "enforce_swiss_grid": false,
       "require_header_line": false,
-      "allow_subtle_effects": true
+      "allow_subtle_effects": true,
+      "motion_personality": "corporate",
+      "motion_preset": {
+        "transition": "morph",
+        "transition_speed": "med",
+        "transition_ms": 600,
+        "animate_dur_ms": 360,
+        "animate_stagger_ms": 120,
+        "max_stagger_total_ms": 700,
+        "skip_cover_animate": true
+      }
     },
     "soft_pastel": {
       "verify_key": "pastel",
@@ -30,7 +50,17 @@
       "allow_roundrect": true,
       "enforce_swiss_grid": false,
       "require_header_line": false,
-      "allow_subtle_effects": true
+      "allow_subtle_effects": true,
+      "motion_personality": "playful",
+      "motion_preset": {
+        "transition": "fade",
+        "transition_speed": "fast",
+        "transition_ms": 400,
+        "animate_dur_ms": 320,
+        "animate_stagger_ms": 100,
+        "max_stagger_total_ms": 650,
+        "skip_cover_animate": true
+      }
     },
     "brutalist_poster": {
       "verify_key": "brutalist",
@@ -40,7 +70,17 @@
       "allow_roundrect": true,
       "enforce_swiss_grid": false,
       "require_header_line": false,
-      "allow_subtle_effects": false
+      "allow_subtle_effects": false,
+      "motion_personality": "energetic",
+      "motion_preset": {
+        "transition": "push",
+        "transition_speed": "fast",
+        "transition_ms": 350,
+        "animate_dur_ms": 260,
+        "animate_stagger_ms": 90,
+        "max_stagger_total_ms": 600,
+        "skip_cover_animate": true
+      }
     },
     "tech_hud": {
       "verify_key": "hud",
@@ -50,7 +90,17 @@
       "allow_roundrect": false,
       "enforce_swiss_grid": false,
       "require_header_line": false,
-      "allow_subtle_effects": false
+      "allow_subtle_effects": false,
+      "motion_personality": "corporate",
+      "motion_preset": {
+        "transition": "fade",
+        "transition_speed": "fast",
+        "transition_ms": 400,
+        "animate_dur_ms": 300,
+        "animate_stagger_ms": 100,
+        "max_stagger_total_ms": 650,
+        "skip_cover_animate": true
+      }
     },
     "gallery_art": {
       "verify_key": "gallery",
@@ -60,7 +110,17 @@
       "allow_roundrect": true,
       "enforce_swiss_grid": false,
       "require_header_line": false,
-      "allow_subtle_effects": false
+      "allow_subtle_effects": false,
+      "motion_personality": "premium",
+      "motion_preset": {
+        "transition": "fade",
+        "transition_speed": "slow",
+        "transition_ms": 600,
+        "animate_dur_ms": 520,
+        "animate_stagger_ms": 150,
+        "max_stagger_total_ms": 700,
+        "skip_cover_animate": true
+      }
     }
   },
   "layouts": {

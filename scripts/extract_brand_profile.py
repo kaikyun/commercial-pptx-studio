@@ -161,6 +161,48 @@ def _ensure_contrast(fg_rgb, bg_hex, target_cr=4.5, toward_dark=True):
     return rgb_to_hex(fallback)
 
 
+def oklch_hue_diff_deg(hex1, hex2):
+    """Return minimal OKLCH hue angular difference in degrees [0, 180]. Neutral colors (C < 0.03) return 180."""
+    _, c1, h1 = srgb_to_oklch(hex_to_rgb(hex1))
+    _, c2, h2 = srgb_to_oklch(hex_to_rgb(hex2))
+    if c1 < 0.03 or c2 < 0.03:
+        return 180.0
+    diff = abs(math.degrees(h1 - h2)) % 360.0
+    return round(min(diff, 360.0 - diff), 1)
+
+
+def resolve_non_conflicting_status_color(base_hex, accent2_hex, bg_hex, is_dark, min_deg=18.0):
+    """Ensure semantic status color (accent5/accent6) stays >= min_deg away from accent2 in OKLCH hue."""
+    if oklch_hue_diff_deg(base_hex, accent2_hex) >= 15.0:
+        return _ensure_contrast(hex_to_rgb(base_hex), bg_hex, target_cr=4.5, toward_dark=(not is_dark))
+    L_b, C_b, H_b = srgb_to_oklch(hex_to_rgb(base_hex))
+    _, _, H_a = srgb_to_oklch(hex_to_rgb(accent2_hex))
+    # Signed angular delta from accent2 to base
+    delta = (math.degrees(H_b - H_a) + 540.0) % 360.0 - 180.0
+    direction = 1.0 if delta >= 0 else -1.0
+    target_h = H_a + math.radians(direction * max(min_deg, 22.0))
+    shifted_rgb = oklch_to_srgb(L_b, C_b, target_h)
+    return _ensure_contrast(shifted_rgb, bg_hex, target_cr=4.5, toward_dark=(not is_dark))
+
+
+def _clamp_dark_accent_chroma(hex_color, max_chroma=0.18):
+    """Per better-colors dark-mode discipline: dampen overly neon accent chroma on dark grounds."""
+    L, C, H = srgb_to_oklch(hex_to_rgb(hex_color))
+    if C <= max_chroma:
+        return hex_color
+    return rgb_to_hex(oklch_to_srgb(L, max_chroma, H))
+
+
+def _semantic_hue_audit(colors):
+    d5 = oklch_hue_diff_deg(colors["accent2"], colors["accent5"])
+    d6 = oklch_hue_diff_deg(colors["accent2"], colors["accent6"])
+    return {
+        "accent2_vs_accent5_deg": d5,
+        "accent2_vs_accent6_deg": d6,
+        "all_pass_15deg": (d5 >= 15.0 and d6 >= 15.0),
+    }
+
+
 def extract_brand_from_pptx(pptx_path):
     with zipfile.ZipFile(pptx_path, "r") as z:
         names = z.namelist()
@@ -285,6 +327,7 @@ def extract_brand_from_pptx(pptx_path):
             "audit": {
                 "dk1_on_lt1_contrast": body_contrast,
                 "wcag_aa_body_pass": body_contrast >= 4.5,
+                "semantic_hue_separation": _semantic_hue_audit(resolved_colors),
                 "raw_major_fonts": major_fonts,
                 "raw_minor_fonts": minor_fonts,
                 "top_slide_srgb_colors": [{"hex": h, "count": c} for h, c in srgb_counter.most_common(12)],
@@ -385,7 +428,8 @@ def _extract_palette_from_pil_images(images, source_path, source_kind):
     if chroma:
         # Highlight accent2: punchiest high-saturation accent color from the reference
         acc2_cand = max(chroma, key=lambda c: c["hsv"][1] * (0.5 + min(c["share"], 10.0) / 10.0))
-        accent2_hex = _ensure_contrast(acc2_cand["rgb"], lt1_hex, target_cr=3.1, toward_dark=(not is_dark))
+        acc2_raw = _clamp_dark_accent_chroma(rgb_to_hex(acc2_cand["rgb"]), max_chroma=0.18) if is_dark else rgb_to_hex(acc2_cand["rgb"])
+        accent2_hex = _ensure_contrast(hex_to_rgb(acc2_raw), lt1_hex, target_cr=3.1, toward_dark=(not is_dark))
         # Primary structural accent1: distinct deep structural color (prefer dark brand tone on light canvas)
         acc2_rgb = hex_to_rgb(accent2_hex)
         distinct_chroma = [c for c in chroma if rgb_dist(c["rgb"], acc2_rgb) >= 70 and c["lum"] <= 0.35]
@@ -402,8 +446,10 @@ def _extract_palette_from_pil_images(images, source_path, source_kind):
 
     accent3_hex = _ensure_contrast(blend_rgb(lt1_rgb, dk1_rgb, 0.58), lt1_hex, target_cr=4.6, toward_dark=(not is_dark))
     accent4_hex = rgb_to_hex(blend_rgb(lt1_rgb, dk1_rgb, 0.22))
-    accent5_hex = "34D399" if is_dark else "157347"
-    accent6_hex = "F87171" if is_dark else "B42318"
+    base_acc5 = "34D399" if is_dark else "157347"
+    base_acc6 = "F87171" if is_dark else "B42318"
+    accent5_hex = resolve_non_conflicting_status_color(base_acc5, accent2_hex, lt1_hex, is_dark)
+    accent6_hex = resolve_non_conflicting_status_color(base_acc6, accent2_hex, lt1_hex, is_dark)
 
     resolved_colors = {
         "lt1": lt1_hex,
@@ -425,6 +471,7 @@ def _extract_palette_from_pil_images(images, source_path, source_kind):
     audit = {
         "dk1_on_lt1_contrast": body_contrast,
         "wcag_aa_body_pass": body_contrast >= 4.5,
+        "semantic_hue_separation": _semantic_hue_audit(resolved_colors),
         "raw_major_fonts": {},
         "raw_minor_fonts": {},
         "top_slide_srgb_colors": [{"hex": c["hex"], "count": f"{c['share']}%"} for c in clusters[:10]],
@@ -499,6 +546,11 @@ def render_markdown(profile):
     a = profile["audit"]
     kind = profile.get("source_kind", "pptx")
     kind_label = {"pptx": "PPTX 原稿", "image": "参考截图/图片", "pdf": "参考 PDF"}.get(kind, kind)
+    hue_sep = a.get("semantic_hue_separation") or {}
+    hue_line = (
+        f"- **语义色相隔离（OKLCH ≥ 15°）**：accent2 vs 涨 `accent5` = `{hue_sep.get('accent2_vs_accent5_deg')}°`｜"
+        f"vs 跌 `accent6` = `{hue_sep.get('accent2_vs_accent6_deg')}°`（{'通过' if hue_sep.get('all_pass_15deg') else '接近，需叠加 ▲+/▼− 符号区分'}）"
+    )
     lines = [
         f"# 品牌资产提炼报告：{t['name']}",
         "",
@@ -507,6 +559,7 @@ def render_markdown(profile):
         f"- **画布规格**：`{profile['canvas']['width_in']} × {profile['canvas']['height_in']} in`（参考比例 `{profile['canvas']['aspect']}`）",
         f"- **采样页数 / 母版版式数**：{profile['slide_count']} 页 / {profile['layout_count']} 个版式",
         f"- **主底对比度（dk1 / lt1）**：`{a['dk1_on_lt1_contrast']}:1`（WCAG AA ≥ 4.5:1：{'通过' if a['wcag_aa_body_pass'] else '未达标，需调深文字或提亮底色'}）",
+        hue_line,
         "",
         "## 一、提炼的 12 槽位主题色（可直接传入 `polish_ooxml.py --theme` / `generate_theme_skins.py`）",
         "",

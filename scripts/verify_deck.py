@@ -88,6 +88,47 @@ def contrast_ratio(h1, h2):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def _oklch_hue_diff_deg(hex1, hex2):
+    """Minimal OKLCH hue separation in degrees [0, 180] (neutral C < 0.03 returns 180)."""
+    def _to_oklch(hx):
+        r, g, b = hex_to_rgb(hx)
+        def lin(c):
+            c /= 255.0
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        rl, gl, bl = lin(r), lin(g), lin(b)
+        l = 0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl
+        m = 0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl
+        s = 0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl
+        l_ = math.copysign(abs(l) ** (1.0 / 3.0), l)
+        m_ = math.copysign(abs(m) ** (1.0 / 3.0), m)
+        s_ = math.copysign(abs(s) ** (1.0 / 3.0), s)
+        a_v = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+        b_v = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+        return math.hypot(a_v, b_v), math.atan2(b_v, a_v)
+    c1, h1 = _to_oklch(hex1)
+    c2, h2 = _to_oklch(hex2)
+    if c1 < 0.03 or c2 < 0.03:
+        return 180.0
+    diff = abs(math.degrees(h1 - h2)) % 360.0
+    return round(min(diff, 360.0 - diff), 1)
+
+
+def _scan_zh_punctuation_issues(txt):
+    """Detect ASCII stand-in punctuation inside Chinese prose (better-typography discipline)."""
+    if not txt or not re.search(r"[\u4e00-\u9fff]", txt):
+        return []
+    found = []
+    # Skip URLs / code-like CLI flags (--flag)
+    cleaned = re.sub(r"https?://\S+", "", txt)
+    if re.search(r"(?<![A-Za-z0-9\-])--(?![A-Za-z0-9\-])", cleaned):
+        found.append("'--' (use '——')")
+    if re.search(r"(?<!\.)\.\.\.(?!\.)", cleaned):
+        found.append("'...' (use '……')")
+    if re.search(r'"[^"\n]*[\u4e00-\u9fff][^"\n]*"', cleaned):
+        found.append('straight quotes "..." (use “” or 「」)')
+    return found
+
+
 def near_grid(val, tol=0.025):
     return any(abs(val - g) <= tol for g in GRID_EDGES)
 
@@ -598,8 +639,28 @@ def verify(
         chart_count_slides = 0
         table_count_slides = 0
         notes_count_slides = 0
+        animated_count_slides = 0
+        max_auto_stagger_ms = 0
         transition_kinds = defaultdict(int)
+        advisories = {
+            "color_hue_separation": [],
+            "typography_punctuation": [],
+            "motion_pacing": [],
+        }
         slide_meta = []
+
+        # T0 color advisory (better-colors): check OKLCH 15deg separation between accent2 and semantic status colors
+        if all(k in theme_colors for k in ("accent2", "accent5", "accent6")):
+            d_acc5 = _oklch_hue_diff_deg(theme_colors["accent2"], theme_colors["accent5"])
+            d_acc6 = _oklch_hue_diff_deg(theme_colors["accent2"], theme_colors["accent6"])
+            if d_acc5 < 15.0:
+                advisories["color_hue_separation"].append(
+                    f"accent2({theme_colors['accent2']}) vs accent5({theme_colors['accent5']}) OKLCH hue diff={d_acc5}deg < 15deg; rely on ▲+ sign (V20), never color alone"
+                )
+            if d_acc6 < 15.0:
+                advisories["color_hue_separation"].append(
+                    f"accent2({theme_colors['accent2']}) vs accent6({theme_colors['accent6']}) OKLCH hue diff={d_acc6}deg < 15deg; rely on ▼− sign (V20), never color alone"
+                )
 
         for idx, sf in enumerate(slide_files):
             pnum = idx + 1
@@ -634,10 +695,32 @@ def verify(
                                     body_chunks.append(txt_chunk)
                             if body_chunks:
                                 has_notes_txt = True
+                                for nchunk in body_chunks:
+                                    for p_hit in _scan_zh_punctuation_issues(nchunk):
+                                        advisories["typography_punctuation"].append(f"P{pnum:02d} Notes: {p_hit}")
             if has_notes_txt:
                 notes_count_slides += 1
             elif require_notes:
                 issues["V26"].append(f"P{pnum:02d}: missing native Speaker Notes")
+
+            # Inspect slide animations & stagger cap (animation-principles: auto total stagger <= 750ms)
+            timing_el = sroot.find(f"{P}timing")
+            if timing_el is not None:
+                animated_count_slides += 1
+                auto_delays = []
+                for ctn in timing_el.findall(f".//{P}cTn"):
+                    if ctn.get("presetClass") == "entr" and ctn.get("nodeType") in ("afterEffect", "withEffect"):
+                        st_cond = ctn.find(f"{P}stCondLst/{P}cond")
+                        if st_cond is not None and (st_cond.get("delay") or "").isdigit():
+                            auto_delays.append(int(st_cond.get("delay")))
+                if auto_delays:
+                    slide_max_delay = max(auto_delays)
+                    if slide_max_delay > max_auto_stagger_ms:
+                        max_auto_stagger_ms = slide_max_delay
+                    if slide_max_delay > 750:
+                        advisories["motion_pacing"].append(
+                            f"P{pnum:02d}: auto entrance stagger span {slide_max_delay}ms > 750ms (recommended <= 700ms cap)"
+                        )
 
             if sroot.find(f".//{P159}morph") is not None:
                 transition_kinds["morph"] += 1
@@ -785,6 +868,8 @@ def verify(
 
             body_bullet_count = 0
             for nm, txt, el in all_slide_texts:
+                for p_hit in _scan_zh_punctuation_issues(txt):
+                    advisories["typography_punctuation"].append(f"P{pnum:02d} {nm}: {p_hit}")
                 for b in BANNED_BRANDS:
                     if b in txt:
                         issues["V25"].append(f"P{pnum:02d} {nm}: real brand '{b}' found")
@@ -1050,7 +1135,8 @@ def verify(
     print(
         f"Mode: {deck_mode} | Grammar: {eff_grammar} | Slides: {len(slide_meta)} | Charts: {chart_count_slides} | "
         f"Tables: {table_count_slides} | Notes: {notes_count_slides}/{len(slide_meta)} | "
-        f"Transitions: {tr_summary} | Media: {len(media_files)} | Min explicit font: {min_sz_found/100:.1f}pt"
+        f"Transitions: {tr_summary} | Animated: {animated_count_slides}/{len(slide_meta)} (maxStagger={max_auto_stagger_ms}ms) | "
+        f"Media: {len(media_files)} | Min explicit font: {min_sz_found/100:.1f}pt"
     )
     failed = 0
     max_v = 26 if require_notes else 25
@@ -1104,6 +1190,15 @@ def verify(
         for msg in issues[code][:8]:
             print(f"       - {msg}")
 
+    adv_total = sum(len(v) for v in advisories.values())
+    if adv_total > 0:
+        print(f"\n--- T0 Design Advisories ({adv_total} item(s), non-blocking) ---")
+        for k, items in advisories.items():
+            for msg in items[:6]:
+                print(f"  [{k}] {msg}")
+            if len(items) > 6:
+                print(f"  [{k}] ... and {len(items) - 6} more")
+
     auto_checks_passed = failed == 0
     all_gates_complete = auto_checks_passed and len(pending_checks) == 0
     if pending_checks:
@@ -1132,11 +1227,14 @@ def verify(
                 "table_count": table_count_slides,
                 "notes_count": notes_count_slides,
                 "transitions": dict(transition_kinds),
+                "animated_slides": animated_count_slides,
+                "max_auto_stagger_ms": max_auto_stagger_ms,
                 "media_count": len(media_files),
                 "min_font_pt": round(min_sz_found / 100.0, 1) if min_sz_found < 999999 else None,
                 "deck_accent2_pct": round(deck_acc2_pct, 3) if deck_acc2_pct is not None else None,
             },
             "checks": checks_json,
+            "advisories": advisories,
             "per_slide_issues": dict(sorted(per_slide_issues.items())),
             "pixel_metrics": [
                 {

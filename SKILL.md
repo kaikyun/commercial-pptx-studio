@@ -55,8 +55,8 @@ description: >-
 | `style_id` | 商业风格 `S01`–`S17` 或艺术风格 `A01`–`A08`（详见 [style-catalog.md](./references/style-catalog.md)） | **无固定默认**：未指定时，按 `role_scenario` 与行业气质从 5 大派系中动态挑选 **3 个差异化风格**（如 1 浅色极简 + 1 深色旗舰/路演 + 1 清新可爱或行业特色）供用户点选，**严禁每次习惯性默认首推 `S02-A`** |
 | `slide_count` | 模板总页数 | **无固定硬编码，按场景/汇报时长/商品定位在门禁 1 动态推荐 2–3 个档位供点选**（底层引擎与验收支持任意页数）：精简/月度汇报 `10–12` 页、标准年终汇报（15–20 分钟）`16–20` 页、旗舰可删减商用全套 `20–24` 页；艺术画册/作品集 `10–14` 页（风格确认后均先出 `1` 页代表性样版定调；**严禁每次机械默认落入 16 页**） |
 | `skin_variants` | 是否基于同一 `schemeClr` 骨架衍生多套主题皮肤 | 默认 `1` 套主皮肤；可按指令追加 2–3 套 |
-| `transition` | 原生页面切换：`none` / `fade` / `morph`（平滑切换，自动附 `mc:Fallback` 淡出）/ `push` | 默认 `none`；苹果风 `S05/S05-L`、路演风 `S06/S08` 推荐 `morph` |
-| `animate` | 可选轻量入场动画：`none` / `fade_in`（按版式逻辑区块与视觉阅读顺序成组渐显，`auto` 默认每块递增 `180ms` 错峰自动入场，或 `click` 按逻辑块单击入场；自动去重 `cNvPr/@id` 防撞号） | 默认 `none`；门禁 1 与页面切换一并供用户确认 |
+| `transition` | 原生页面切换：`none` / `auto`（按风格动效人格自动匹配）/ `fade` / `morph`（平滑切换，自动附 `mc:Fallback` 淡出）/ `push` | 默认 `none`；选 `auto` 时按 6 套语法自动绑定 `motion_personality`（`premium` 静奢 `fade 500ms` / `corporate` 苹果路演 `morph 600ms` / `playful` 粉彩 `fade 400ms` / `energetic` 先锋 `push 350ms`） |
+| `animate` | 可选轻量入场动画：`none` / `fade_in`（按版式视觉重要度与阅读顺序成组渐显；`auto` 模式下依据动效人格自适应单块时长并强制单页总 Stagger **封顶 ≤ 700ms**，封面/封底默认克制留静；自动去重 `cNvPr/@id` 防撞号） | 默认 `none`；门禁 1 与页面切换、动效人格一并供用户确认 |
 | `include_notes` | 是否为每页写入原生演讲者备注（含「汇报话术示例 + 买家修改提示」） | 默认 `true`（`compile_deck.js` 默认自动写入原生备注，`verify_deck.py` 默认开启 `V26` 校验；若显式关闭则需在 spec 设 `includeNotes: false` 且验收传 `--no-require-notes`） |
 | `use_icons` | 是否在卡片与逻辑图解页按需启用 72 个 `@tabler/icons`（MIT）离线布尔并集 `<a:custGeom>` 纯填充矢量图标（全绑 `schemeClr`） | 默认 `true`（按需启用）；用户可在门禁 1 显式关闭 |
 | `brand_source` | 可选：参考旧 `.pptx`/截图（`.png`/`.jpg`/`.webp`）/`.pdf`（自动提炼 WCAG 12 槽位品牌色与字体审计）或业务源文档（`.docx/.xlsx/.csv/.pdf/.pptx/.md`） | 留空走从零创作；门禁 1 主动提示可传入，传入后先运行 `extract_brand_profile.py` / `ingest_source.py` |
@@ -98,7 +98,7 @@ description: >-
      5. **艺术画册双引擎系（零表格画廊风）**：`A01` 新中式宋代水墨（引擎 B）、`A02` 包豪斯构成主义画册（引擎 A）、`A03` 新粗野拼贴 Zine（引擎 A）、`A04` 原研哉禅意光影画廊（引擎 B）、`A05` 莫奈印象派油画肌理（引擎 B）、`A06` 暗房复古胶片摄影（引擎 B）、`A07` 手作剪纸拼贴绘本（引擎 B）、`A08` 晴空果冻黏土 3D（引擎 B）。
    - **门禁 1 主动提示的增强选项与素材入口**（不新增门禁，随确认单一并展示）：
      - **页数档位动态建议**：结合目标岗位、汇报时长与虚拟商品定价定位，给出 2–3 个页数建议（如精简 `12` 页 / 标准 `16–20` 页 / 旗舰可删减全套 `24` 页；艺术画册 `10–14` 页），避免每次机械默认 16 页；
-     - **动效选项**：页面切换（`none` 无 / `fade` 淡出 / `morph` 平滑切换 / `push` 推进）+ 轻量入场动画（`none` 无 / `fade_in(auto)` 自动渐显 / `fade_in(click)` 点击渐显）；
+     - **动效选项（按动效人格统一，禁止混搭）**：页面切换（`none` 无 / `auto` 按风格动效人格自动推荐 / `fade` / `morph` / `push`）+ 轻量入场动画（`none` 无 / `fade_in(auto)` 自动渐显、总 Stagger 封顶 ≤700ms 且封面克制留静 / `fade_in(click)` 点击渐显）；
      - **视觉与交付增强**：逐页原生演讲者备注（默认开启：汇报话术示例 + 买家修改提示）+ 卡片/图解原生矢量图标（默认按需启用，72 个全绑 `schemeClr` 纯填充矢量图标）；
      - **外部素材与 Figma 协同提示（可选，默认纯本地不启用）**：主动提示用户“① 如手头有参考旧 `.pptx` / 参考截图（`.png`/`.jpg`）/ 参考 `.pdf` 或 `.docx`/`.xlsx`/`.csv`/`.pdf`/`.md` 业务资料，可直接发我接入；② 如想借 **Figma** 提炼精准版式色盘或可视化微调样版，可选填 `from_url`（发 Figma 链接）或 `draft_in_figma`（让 AI 先在 Figma 建 1 页样版供鼠标微调），不选则默认纯本地执行”。
    - 用户选定后，一次性确认并锁死：`deck_mode`（`data_report` / `visual_art` / `hybrid`）、`render_engine`（`vector_grid` / 引擎 A `vector_art` / 引擎 B `art_layer_hybrid`）、`figma_mode`（默认 `none`；若选 `from_url` 则先按 [figma-bridge-spec.md](./references/figma-bridge-spec.md) 读取色值与网格比例，严禁搬运版权文案/素材）、16:9 画布与 12 槽位主题色（WCAG AA ≥ 4.5:1；若用户提供旧 `.pptx`/参考截图/参考 `.pdf`，先运行 `scripts/extract_brand_profile.py` 提炼品牌色与字体审计报告）、双字体方案、字号阶梯（≥12pt）、可用母版版式清单（`L01`–`L13` 或艺术规范 ID `AL01`–`AL08`〔旧别名 `A01`–`A08` 仅兼容，严禁与艺术风格 ID `A01`–`A08` 混用〕）、页面切换与轻量入场动画、逐页演讲者备注与原生矢量图标开关、单页字数/信息密度上限、`show_disclaimer`（默认 `false`）及递增命名规则，**暂停等待放行**。
@@ -125,6 +125,7 @@ description: >-
      - `data_report`：仅针对大纲用得到的指标/图表生成 100% 虚构数据底稿 + **闭环算术验算表** + 逐页草稿（结论式标题 ≤18 字、正文 ≤5 条且每条 ≤25 字、涨跌必带 `▲/▼` 与 `+/−`；逻辑图解页按需选用 `L13_逻辑图解` + 14 种原生图解原子 `order`/`link`/`parent`/`membership`/`contrast`/`overlap`/`waterfall`/`matrix_2x2`/`pyramid`/`gantt`/`nine_box`/`funnel`/`cycle`/`swimlane`；每页规划简短「汇报话术示例 + 买家修改提示」写入原生演讲者备注）。
      - `visual_art`：产出**视觉意象分镜稿 + 克制画廊文案**（每页极简金句/短段落 + 材质/作品图注 + 引擎 B 逐页无文字艺术层画面脚本与负空间安全区定义）。
      - `hybrid`：视觉页走分镜稿，仅对穿插的数据页做算术闭环验算。
+   - **中文去 AI 味强制润色（调用 `humanizer-zh`）**：凡产出面向买家的逐页示例文案、原生演讲者备注、述职逐字稿及老板追问 Q&A，定稿前必须按本机 `~/.gemini/config/skills/humanizer-zh/SKILL.md` 规范过一遍去 AI 味与真印刷中文标点自检（保留全部事实、数字与限定，清零“全面赋能/形成闭环/不仅…更是…”套话及 `--`/`...`/混用英文直引号）。
 
 ### 阶段 4：全篇构建、OOXML 精修与自动/视觉全检
 
@@ -171,6 +172,18 @@ description: >-
       - **用户点击「取消」**：优雅中止另存流程，不得报错中断项目，如实告知「已取消另存，最终交付物仍完整保留在工作区目录 `<路径>`」；
       - **环境/沙箱限制**：若当前执行环境无法拉起系统 GUI 弹窗或无权写入工作区外目录，**严禁**自行改存至桌面或其他默认路径冒充完成，必须立即提示用户申请放行权限，或请用户直接输入目标保存路径。
     - **写入后校验与结项汇报**：复制完成后校验目标路径下文件已完整落地且非空，随后向用户输出：① 最终保存的绝对路径；② 交付包内文件清单与数量；③ 工作区归档路径（若启用了自动清理，一并附上本次已清理的临时产物清单）。
+
+---
+
+## 2.5 条件触发式外部 T0 Skill 协同路由（仅命中条件时加载，零上下文浪费）
+
+> 核心色彩、微排版、空间分组、图解密度与动效人格铁律已直接蒸馏固化进 [anti-ai-aesthetics.md](./references/anti-ai-aesthetics.md)、[grid-and-chart-spec.md](./references/grid-and-chart-spec.md) 及底层脚本，任何模型执行均默认生效；以下 3 类高阶场景命中时，再按需加载对应已安装外部 Skill：
+
+| 触发阶段与条件 | 调用外部 Skill | 具体动作与边界 |
+| --- | --- | --- |
+| **S3 文案/备注/逐字稿润色**（每套商用模板必过） | `humanizer-zh`（`~/.gemini/config/skills/humanizer-zh/SKILL.md`） | 清理页内要点、演讲者备注、述职逐字稿与 Q&A 的 AI 腔与翻译腔；严禁新增未核实事实或改动验算数字 |
+| **S1 参考网站/海报/大厂发布会“照这个审美调性做”** | `extract-taste`（`~/.gemini/config/skills/extract-taste/SKILL.md`） | 配合 `extract_brand_profile.py`（12 槽色盘），额外拆解 3–6 条定量审美铁律、招牌元素（Signature Moment）与 Avoid 清单；严禁搬运对方 Logo、文案或版权图片 |
+| **S2/S4 含 SaaS / App / 网页产品实景展示页** | `device-frames` & `photographing-software`（`~/.gemini/config/skills/`） | 零积分生成精确硬件比例套壳图或 3D 棚拍光影界面图，作为独立可替换图片层嵌入 PPTX（不与 AI 畸变画图混用） |
 
 ---
 

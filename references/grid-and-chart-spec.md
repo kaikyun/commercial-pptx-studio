@@ -53,7 +53,7 @@
    - `cycle` → `drawCycleFlywheel()`：3–6 节点顺时针飞轮闭环 + 虚线回写中央共享枢纽 + 右侧沉淀清单（吸收自 `diagram-design` Loop 规范）；
    - `swimlane` → `drawSwimlaneProcess()`：2–4 条跨角色/部门泳道 + 正交交接连线（禁止单步骤跨双泳道）。
 
-   > **图解设计铁律（吸收自 `cathrynlavery/diagram-design`，MIT）**：① 每张图解仅允许 **1–2 个** `accent2` 焦点元素，其余退回 `accent1`/`text2`/`accent4`；② 零默认投影，改用细边框（`0.5–0.75pt`）与微底色（`lt2`）区分层级；③ 若布局本身已清晰表达关系，删掉多余连线；④ 漏斗宽度须按真实比例或有序递减，禁止欺骗性等宽。
+   > **图解设计铁律（吸收自 `cathrynlavery/diagram-design`，MIT）**：① **删除即最高级设计（密度 4/10）**：单张图解严格控制在 **≤ 9 个节点**，超过 9 个必须拆为两页；凡是 3 列表格就能讲清的内容，绝不强行画图解；② **焦点克制**：每张图解仅允许 **1–2 个** `accent2` 焦点元素，其余退回 `accent1`/`text2`/`accent4`；③ **去投影 + 正交连线**：零默认投影，改用细边框（`0.5–0.75pt`）与微底色（`lt2`）区分层级；若布局本身已清晰表达关系则删除多余连线，连线走正交折线不斜拉、不穿过非端点框、标签不压线；④ **诚实比例**：漏斗宽度须按真实比例或有序递减，禁止欺骗性等宽。
 2. **72 个原生 `<a:custGeom>` 纯填充矢量图标注册表**（[scripts/icon_registry.js](../scripts/icon_registry.js) + [registry/icons_custgeom.json](../registry/icons_custgeom.json)）：
    - 由 `@tabler/icons` v3.56.0（**MIT License**，`Copyright (c) 2020-2026 Paweł Kuna`，`https://github.com/tabler/tabler-icons`）经离线 Stroke-to-Outline + 2D 布尔并集（[scripts/build_icon_registry.py](../scripts/build_icon_registry.py)）预编译为严格 Y-down 外环顺时针 / 内孔逆时针闭合填充路径；
    - 每个图标均为**单个原生 `<a:custGeom>` 纯填充形状**（`<a:solidFill><a:schemeClr/></a:solidFill>` + `<a:ln><a:noFill/></a:ln>`），任意缩放（`0.24in–4.0in`）笔触等比不变形、无 V09 线宽冲突、100% 支持一键换色（V23），元素前缀 `ICON_`；
@@ -66,7 +66,7 @@
 4. **逐页原生演讲者备注、同基线数字锁排 & 可选原生切换**：
    - 使用 `addSlideNotes(slide, { script, editTip, dataTip })` 写入结构化原生备注；
    - 使用 `formatBaselineNumber(pres, value, unit, opts)`（或声明式 `baselineKpi`）在单段落多 Run 内锁排大数字与单位（如 `2.86` + `亿元`），杜绝跨框基线漂移；
-   - 在 `polish_ooxml.py` 通过 `--transition fade|morph|push` 与 `--animate fade_in` 注入通过 `validate.py` OOXML 校验的原生切换（Morph 自动携带 `<mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback>`）。
+   - 在 `polish_ooxml.py` 通过 `--motion-personality auto|premium|corporate|playful|energetic`、`--transition auto|none|fade|morph|push` 与 `--animate none|fade_in` 注入通过 `validate.py` OOXML 校验的原生切换与分层入场（吸收自 `motion-art-direction` + `animation-principles`：按 6 套语法自动锁定动效人格与时长，单页 `auto` Stagger 总时长自动封顶 `≤ 700ms`，封面/封底默认克制留静；Morph 自动携带 `<mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback>`）。
 
 ---
 
@@ -76,6 +76,7 @@
    - 必须内嵌 `.xlsx` 数据，颜色 100% 为 `schemeClr`，字体 100% 引用 `+mn-lt`/`+mn-ea` 且 **≥ 12pt**；
    - 图表区与绘图区：`<a:noFill/>` + 无边框；无 3D/阴影/渐变；**无图表内标题**（标题写在页标题或 `PH_KPI标签`）；
    - 网格线：仅水平主网格线（`0.5pt accent4`），无垂直网格线；纵轴隐藏轴线与刻度线；横轴 `0.75pt dk1` 无刻度线；
+   - **数据形状定图型与主体占幅（吸收自 `chart-animation`）**：图表区应占该页主体视觉面积的 60–80%，依据数据关系选图（趋势→折线、构成→100%堆叠/环形、方差→瀑布、双指标→双轴组合、多维→雷达、关联→散点/气泡），优先使用 `directLabel` 直接标注减少视线往返；
    - 色彩策略：单色主系列（`accent1`）+ 至多 1 个重点柱/点/扇区高亮（`accent2`），非重点数据退为 `accent4`；
    - 柱状/条形图：`gapWidth=80`、纯色无边框；折线图：主线 `2.25pt` 无平滑、仅起点/峰值/终点标圆点与数据标签（终点在下降段时标签置下方防撞线）；环形图：孔径 `72%`、扇区 `≤ 4`、扇区间 `1.5pt lt1` 描边、按扇区明暗对比自动选用 `lt1`/`dk1` Bold 百分比标签；
    - **高阶原生图表（Phase 3，`compile_deck.js` + `polish_ooxml.py` 原生支持）**：

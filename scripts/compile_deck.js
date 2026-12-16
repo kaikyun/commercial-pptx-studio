@@ -956,8 +956,38 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
       if (enableBentoEffects) pArgs.push("--bento-effects");
       const transition = cliOpts.transition || deckOpts.transition || "none";
       const animate = cliOpts.animate || deckOpts.animate || "none";
-      if (transition && transition !== "none") pArgs.push("--transition", transition);
-      if (animate && animate !== "none") pArgs.push("--animate", animate);
+      const animateTrigger = cliOpts.animateTrigger || deckOpts.animateTrigger || "auto";
+      const reg = loadStylesRegistry();
+      const grammarMeta = (reg && reg.grammars && reg.grammars[grammar]) || {};
+      const mPreset = grammarMeta.motion_preset || {};
+      const motionPersonality =
+        cliOpts.motionPersonality || deckOpts.motionPersonality || grammarMeta.motion_personality || "none";
+      const resolvedTransition =
+        transition === "auto" ? (mPreset.transition || "auto") : transition;
+      if ((resolvedTransition && resolvedTransition !== "none") || (animate && animate !== "none")) {
+        if (motionPersonality && motionPersonality !== "none") {
+          pArgs.push("--motion-personality", motionPersonality);
+        }
+      }
+      if (resolvedTransition && resolvedTransition !== "none") {
+        pArgs.push("--transition", resolvedTransition);
+        if (transition === "auto") {
+          if (mPreset.transition_speed) pArgs.push("--transition-speed", String(mPreset.transition_speed));
+          if (mPreset.transition_ms) pArgs.push("--transition-ms", String(mPreset.transition_ms));
+        }
+      }
+      if (animate && animate !== "none") {
+        pArgs.push("--animate", animate);
+        if (animateTrigger && animateTrigger !== "auto") {
+          pArgs.push("--animate-trigger", animateTrigger);
+        }
+        if (mPreset.animate_dur_ms) pArgs.push("--animate-dur-ms", String(mPreset.animate_dur_ms));
+        if (mPreset.animate_stagger_ms) pArgs.push("--animate-stagger-ms", String(mPreset.animate_stagger_ms));
+        if (mPreset.max_stagger_total_ms) pArgs.push("--animate-max-total-ms", String(mPreset.max_stagger_total_ms));
+        if (cliOpts.animateIncludeCover || deckOpts.animateIncludeCover) {
+          pArgs.push("--animate-include-cover");
+        }
+      }
       execFileSync(pyBin, pArgs, { stdio: "inherit" });
     } finally {
       if (fs.existsSync(tmpTheme)) fs.unlinkSync(tmpTheme);
@@ -979,6 +1009,9 @@ function parseArgs(argv) {
     else if (a === "--no-bento-effects") opts.noBentoEffects = true;
     else if (a === "--transition") opts.transition = argv[++i];
     else if (a === "--animate") opts.animate = argv[++i];
+    else if (a === "--animate-trigger") opts.animateTrigger = argv[++i];
+    else if (a === "--motion-personality") opts.motionPersonality = argv[++i];
+    else if (a === "--animate-include-cover") opts.animateIncludeCover = true;
     else if (a === "--theme-out") opts.themeOut = argv[++i];
     else if (a === "--chart-specs-out") opts.chartSpecsOut = argv[++i];
     else pos.push(a);
