@@ -119,6 +119,31 @@ DEFAULT_LAYOUT_PH_ORDER = {
         "PH_要点标签_3", "PH_正文_3",
     ],
     "L13_逻辑图解": ["PH_眉标", "PH_标题", "PH_导语"],
+    "L14_居中宣言封面": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
+    "L15_上下分割封面": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
+    "L16_横向卡片目录": [
+        "PH_眉标", "PH_标题", "PH_导语",
+        "PH_目录序号_1", "PH_目录条目_1", "PH_目录页码_1",
+        "PH_目录序号_2", "PH_目录条目_2", "PH_目录页码_2",
+        "PH_目录序号_3", "PH_目录条目_3", "PH_目录页码_3",
+        "PH_目录序号_4", "PH_目录条目_4", "PH_目录页码_4",
+    ],
+    "L17_四等分KPI横排": [
+        "PH_眉标", "PH_标题", "PH_导语",
+        "PH_KPI标签_1", "PH_KPI数字_1", "PH_KPI同比_1",
+        "PH_KPI标签_2", "PH_KPI数字_2", "PH_KPI同比_2",
+        "PH_KPI标签_3", "PH_KPI数字_3", "PH_KPI同比_3",
+        "PH_KPI标签_4", "PH_KPI数字_4", "PH_KPI同比_4",
+    ],
+    "L18_右文左图解读": ["PH_眉标", "PH_标题", "PH_KPI数字", "PH_KPI标签", "PH_正文"],
+    "L19_三栏并列卡片": [
+        "PH_眉标", "PH_标题",
+        "PH_栏标_1", "PH_栏题_1", "PH_正文_1",
+        "PH_栏标_2", "PH_栏题_2", "PH_正文_2",
+        "PH_栏标_3", "PH_栏题_3", "PH_正文_3",
+    ],
+    "L20_图文并排展示": ["PH_眉标", "PH_标题", "PH_配图_主", "PH_KPI数字", "PH_KPI标签", "PH_正文"],
+    "L21_极简金句冲击页": ["PH_眉标", "PH_标题", "PH_导语"],
     "A01_艺术封面": ["PH_眉标", "PH_标题", "PH_导语", "PH_正文"],
     "A02_画廊大图叙事": ["PH_配图_主", "PH_眉标", "PH_标题", "PH_正文", "PH_图注"],
     "A03_三联摄影拼贴": [
@@ -1895,7 +1920,8 @@ def polish_pptx(
                     if re.match(r"^ppt/slides/slide\d+\.xml$", name):
                         spTree = root.find(f".//{P}spTree")
                         gframes = spTree.findall(f"{P}graphicFrame") if spTree is not None else []
-                        if gframes:
+                        pics = spTree.findall(f"{P}pic") if spTree is not None else []
+                        if gframes or pics:
                             def _bbox_emu(el):
                                 xf = el.find(f"{P}xfrm")
                                 if xf is None:
@@ -1924,12 +1950,14 @@ def polish_pptx(
                                 sp_name = cnv.get("name", "") if cnv is not None else ""
                                 sp_box = _bbox_emu(sp)
                                 overlaps_gf = bool(
-                                    sp_box and any(
+                                    gf_bboxes and sp_box and any(
                                         sp_box[0] < gb[2] and gb[0] < sp_box[2] and sp_box[1] < gb[3] and gb[1] < sp_box[3]
                                         for gb in gf_bboxes
                                     )
                                 )
-                                if ph_type in ("chart", "tbl", None) or sp_name.startswith(("PH_图表", "PH_表格")) or overlaps_gf:
+                                if gframes and (ph_type in ("chart", "tbl", None) or sp_name.startswith(("PH_图表", "PH_表格")) or overlaps_gf):
+                                    spTree.remove(sp)
+                                elif pics and (ph_type == "pic" or sp_name.startswith("PH_配图")):
                                     spTree.remove(sp)
 
                     if re.match(r"^ppt/slides/slide\d+\.xml$", name):

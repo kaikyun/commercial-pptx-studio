@@ -1,0 +1,99 @@
+{
+  "version": "1.0",
+  "description": "Scenario-driven deck structural blueprints for commercial-pptx-studio. Prevents every job role from collapsing into the same 16-slide annual review sequence.",
+  "blueprints": {
+    "annual_review": {
+      "blueprint_id": "annual_review",
+      "label": "年度/季度经营复盘汇报",
+      "recommended_slide_count": [14, 16],
+      "applicable_scenarios": ["年终总结", "季度复盘", "经营汇报", "财务分析", "销售复盘", "运营总结"],
+      "cover_variants": ["L01", "L15"],
+      "toc_variants": ["L02", "L16"],
+      "kpi_variants": ["L04", "L17"],
+      "skeleton": [
+        { "role": "封面", "layouts": ["L01", "L15"] },
+        { "role": "目录", "layouts": ["L02", "L16"] },
+        { "role": "核心指标总览", "layouts": ["L04", "L17"] },
+        { "role": "章节一过渡", "layouts": ["L03"] },
+        { "role": "核心业绩解读", "layouts": ["L05", "L18"] },
+        { "role": "结构/渠道双图对比", "layouts": ["L06"] },
+        { "role": "全年趋势复盘", "layouts": ["L12"] },
+        { "role": "章节二过渡", "layouts": ["L03"] },
+        { "role": "问题与根因归因", "layouts": ["L07", "L19"] },
+        { "role": "关键方法论/逻辑拆解", "layouts": ["L13"] },
+        { "role": "标杆案例/要点提炼", "layouts": ["L11", "L20"] },
+        { "role": "章节三过渡", "layouts": ["L03"] },
+        { "role": "下阶段路线图", "layouts": ["L08"] },
+        { "role": "资源与预算测算", "layouts": ["L09"] },
+        { "role": "封底", "layouts": ["L10"] }
+      ]
+    },
+    "pitch_bp": {
+      "blueprint_id": "pitch_bp",
+      "label": "融资路演 / 商业计划书 (BP)",
+      "recommended_slide_count": [11, 14],
+      "applicable_scenarios": ["融资路演", "商业计划书", "科创比赛", "AI创业BP", "投资推介"],
+      "cover_variants": ["L15", "L14"],
+      "toc_variants": ["L16"],
+      "kpi_variants": ["L17", "L04"],
+      "skeleton": [
+        { "role": "封面", "layouts": ["L15", "L14"] },
+        { "role": "一句话价值宣言", "layouts": ["L21"] },
+        { "role": "行业痛点与机会", "layouts": ["L19", "L05"] },
+        { "role": "产品形态与体验展示", "layouts": ["L20"] },
+        { "role": "核心技术/商业模式架构", "layouts": ["L13"] },
+        { "role": "牵引力与核心增长指标", "layouts": ["L17", "L04"] },
+        { "role": "增长曲线与留存验证", "layouts": ["L18", "L12"] },
+        { "role": "竞品壁垒对比", "layouts": ["L09", "L06"] },
+        { "role": "商业化路径与里程碑", "layouts": ["L08"] },
+        { "role": "核心团队与背书", "layouts": ["L19", "L20"] },
+        { "role": "融资计划与资金用途", "layouts": ["L05", "L09"] },
+        { "role": "封底", "layouts": ["L10"] }
+      ]
+    },
+    "product_launch": {
+      "blueprint_id": "product_launch",
+      "label": "新品发布 / 产品与品牌推介",
+      "recommended_slide_count": [10, 12],
+      "applicable_scenarios": ["新品发布", "产品发布会", "SaaS推介", "消费电子发布", "品牌升级"],
+      "cover_variants": ["L14", "L15"],
+      "toc_variants": ["L16"],
+      "kpi_variants": ["L17", "L04"],
+      "skeleton": [
+        { "role": "封面", "layouts": ["L14", "L15"] },
+        { "role": "发布会主旨宣言", "layouts": ["L21"] },
+        { "role": "议程与亮点导览", "layouts": ["L16"] },
+        { "role": "旗舰产品主视觉展示", "layouts": ["L20"] },
+        { "role": "三大核心卖点", "layouts": ["L19"] },
+        { "role": "关键性能/体验实测对比", "layouts": ["L18", "L05"] },
+        { "role": "硬核指标跃升", "layouts": ["L17"] },
+        { "role": "应用场景与客户案例", "layouts": ["L20", "L11"] },
+        { "role": "生态协同/系统架构", "layouts": ["L13"] },
+        { "role": "版本定价与上市节奏", "layouts": ["L09", "L08"] },
+        { "role": "封底", "layouts": ["L10"] }
+      ]
+    },
+    "project_proposal": {
+      "blueprint_id": "project_proposal",
+      "label": "项目立项 / 咨询策略提案",
+      "recommended_slide_count": [11, 13],
+      "applicable_scenarios": ["方案提案", "战略咨询", "客户比稿", "项目立项", "组织变革", "HRBP方案"],
+      "cover_variants": ["L01", "L14"],
+      "toc_variants": ["L02", "L16"],
+      "kpi_variants": ["L04", "L17"],
+      "skeleton": [
+        { "role": "封面", "layouts": ["L01", "L14"] },
+        { "role": "提案结构总览", "layouts": ["L16", "L02"] },
+        { "role": "执行摘要与核心主张", "layouts": ["L21", "L11"] },
+        { "role": "现状诊断与核心差距", "layouts": ["L06", "L05"] },
+        { "role": "策略框架与打法拆解", "layouts": ["L13"] },
+        { "role": "三大核心举措", "layouts": ["L19"] },
+        { "role": "预期收益与关键指标", "layouts": ["L17", "L18"] },
+        { "role": "风险识别与应对矩阵", "layouts": ["L07"] },
+        { "role": "实施路线与关键节点", "layouts": ["L08"] },
+        { "role": "资源投入与ROI测算", "layouts": ["L09"] },
+        { "role": "封底", "layouts": ["L10"] }
+      ]
+    }
+  }
+}

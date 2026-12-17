@@ -121,12 +121,31 @@ function resolvePosition(pos, defaultPos) {
   return out;
 }
 
+const VARIANT_LAYOUT_MAP = {
+  "L01:centered": "L14",
+  "L01:split": "L15",
+  "L02:horizontal": "L16",
+  "L04:quad": "L17",
+  "L05:mirror": "L18",
+};
+
+function resolveLayoutVariant(layoutId, variant) {
+  if (!variant) return layoutId;
+  return VARIANT_LAYOUT_MAP[`${layoutId}:${variant}`] || layoutId;
+}
+
 function defaultChartRect(layoutId, slotIndex, grammar) {
   const isSwiss = grammar === "swiss_editorial";
   if (layoutId === "L05") {
+    if (isSwiss) return { ...span(5, 12), y: 2.38, h: 4.1 };
+    if (grammar === "keynote_bento") return { x: 0.78, y: 2.22, w: 7.29, h: 4.22 };
+    if (grammar === "tech_hud") return { x: 0.78, y: 3.5, w: 11.77, h: 2.98 };
+    return { x: 5.26, y: 2.22, w: 7.29, h: 4.22 };
+  }
+  if (layoutId === "L18") {
     return isSwiss
-      ? { ...span(5, 12), y: 2.38, h: 4.1 }
-      : { x: 5.26, y: 2.22, w: 7.29, h: 4.22 };
+      ? { ...span(1, 7), y: 2.4, h: 4.15 }
+      : { x: 0.78, y: 2.22, w: 7.29, h: 4.22 };
   }
   if (layoutId === "L06") {
     if (slotIndex === 0) {
@@ -705,15 +724,35 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
 
   for (let i = 0; i < (spec.slides || []).length; i++) {
     const sc = spec.slides[i];
-    const layoutId = sc.layout_id || sc.layout;
-    if (!layoutId) {
+    const rawLayoutId = sc.layout_id || sc.layout;
+    if (!rawLayoutId) {
       throw new Error(`Slide #${i + 1} missing required 'layout_id'.`);
     }
+    const layoutId = resolveLayoutVariant(rawLayoutId, sc.variant);
     const masterName = resolveMasterName(layoutId, isArt);
     const slide = pres.addSlide({ masterName });
 
     if (sc.artBackground) {
       addArtBackground(slide, sc.artBackground);
+    }
+
+    // Optional image slot (primarily for L20_图文并排展示)
+    if (sc.image) {
+      const imgCfg = typeof sc.image === "string" ? { path: sc.image } : sc.image;
+      if (imgCfg && imgCfg.path) {
+        const defRect =
+          grammar === "swiss_editorial"
+            ? { ...span(1, 6), y: 2.4, h: 4.15 }
+            : { x: 0.72, y: 2.16, w: 6.14, h: 4.34 };
+        addArtImage(slide, {
+          path: imgCfg.path,
+          x: imgCfg.x ?? defRect.x,
+          y: imgCfg.y ?? defRect.y,
+          w: imgCfg.w ?? defRect.w,
+          h: imgCfg.h ?? defRect.h,
+          objectName: imgCfg.name || "IMG_配图",
+        });
+      }
     }
 
     // Populate semantic PH_* placeholders

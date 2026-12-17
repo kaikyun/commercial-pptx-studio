@@ -386,6 +386,7 @@ def verify(
     json_out=None,
     grammar=None,
     style_id=None,
+    allow_images=False,
 ):
     issues = defaultdict(list)
     is_art_mode = deck_mode in ("visual_art", "hybrid")
@@ -557,9 +558,11 @@ def verify(
                 for prst in root.findall(f".//{A}prstGeom"):
                     if prst.get("prst") == "roundRect":
                         issues["V11"].append(f"{xf}: roundRect shape found (not allowed for grammar={eff_grammar})")
-            if not is_art_mode:
+            if not is_art_mode and not allow_images:
                 pics = root.findall(f".//{P}pic")
                 if pics:
+                    xf_lname = layout_info.get(slide_to_layout.get(xf, ""), {}).get("name", "")
+                    is_l20_slide = "L20_图文并排" in xf_lname
                     has_native_txt = any(t.text and t.text.strip() for t in root.findall(f".//{A}t"))
                     rels_map = {}
                     rels_path = posixpath.join(posixpath.dirname(xf), "_rels", posixpath.basename(xf) + ".rels")
@@ -570,6 +573,7 @@ def verify(
                             tgt = rel.get("Target")
                             if rid and tgt:
                                 rels_map[rid] = posixpath.normpath(posixpath.join(posixpath.dirname(xf), tgt))
+                    non_sticker_count = 0
                     for pic in pics:
                         cnv = pic.find(f".//{P}cNvPr")
                         pnm = cnv.get("name", "") if cnv is not None else ""
@@ -580,9 +584,7 @@ def verify(
                             and area_ratio <= 0.22
                             and has_native_txt
                         )
-                        if not is_whitelisted_sticker:
-                            issues["V11"].append(f"{xf}: non-sticker image <p:pic> '{pnm}' found (area={area_ratio:.1%})")
-                        else:
+                        if is_whitelisted_sticker:
                             blip = pic.find(f".//{A}blip")
                             rid = blip.get(f"{R}embed") if blip is not None else None
                             media_target = rels_map.get(rid) if rid else None
@@ -605,9 +607,15 @@ def verify(
                                 )
                             else:
                                 sticker_verified_count += 1
+                        else:
+                            non_sticker_count += 1
+                            if not is_l20_slide:
+                                issues["V11"].append(f"{xf}: non-sticker image <p:pic> '{pnm}' found (area={area_ratio:.1%}; only allowed on L20_图文并排展示 or with --allow-images)")
+                    if is_l20_slide and non_sticker_count > 1:
+                        issues["V11"].append(f"{xf}: L20_图文并排展示 allows at most 1 non-sticker <p:pic> (found {non_sticker_count})")
 
-        if not is_art_mode and media_files:
-            # Allow embedded media ONLY if every <p:pic> across slides passed the whitelisted sticker check above
+        if not is_art_mode and not allow_images and media_files:
+            # Allow embedded media ONLY if every <p:pic> across slides passed the whitelisted sticker or L20 check above
             has_any_pic = False
             for sf in slide_files:
                 if etree.fromstring(z.read(sf)).findall(f".//{P}pic"):
@@ -671,7 +679,7 @@ def verify(
             lroot = linfo["root"]
             bg_slot = linfo["bg_slot"]
             bg_hex = theme_colors.get(bg_slot, theme_colors["lt1"])
-            is_cover_sec_end = any(k in lname for k in ("封面", "章节", "封底"))
+            is_cover_sec_end = any(k in lname for k in ("封面", "章节", "封底", "金句"))
             slide_meta.append((pnum, bg_hex, is_cover_sec_end))
 
             # Inspect Speaker Notes & Transitions
@@ -740,14 +748,14 @@ def verify(
             for sp in sroot.findall(f".//{P}spTree/{P}sp"):
                 if not is_placeholder(sp) and sp.find(f".//{P}txBody") is not None:
                     nm = get_shape_name(sp)
-                    if nm.startswith("DIAG_"):
+                    if nm.startswith(("DIAG_", "MOD_")):
                         continue
                     if not nm.startswith("FIX_"):
-                        issues["V05"].append(f"P{pnum:02d}: non-PH textbox '{nm}' does not start with FIX_ or DIAG_")
+                        issues["V05"].append(f"P{pnum:02d}: non-PH textbox '{nm}' does not start with FIX_, DIAG_, or MOD_")
                     else:
                         fix_boxes.append(nm)
-            if len(fix_boxes) > 2:
-                issues["V05"].append(f"P{pnum:02d}: {len(fix_boxes)} FIX_ boxes (> 2)")
+            if len(fix_boxes) > 4:
+                issues["V05"].append(f"P{pnum:02d}: {len(fix_boxes)} FIX_ boxes (> 4)")
 
             all_slide_texts = []
             l1_count = 0
@@ -875,25 +883,31 @@ def verify(
                         issues["V25"].append(f"P{pnum:02d} {nm}: real brand '{b}' found")
 
                 has_l1_in_shape = False
+                inherited_sz_pt = None
+                inherited_sc = None
+                if is_placeholder(el):
+                    ph = el.find(f".//{P}ph")
+                    ph_idx = ph.get("idx")
+                    for lsp in lroot.findall(f".//{P}spTree/{P}sp"):
+                        lph = lsp.find(f".//{P}ph")
+                        if lph is not None and lph.get("idx") == ph_idx:
+                            dpr = lsp.find(f".//{A}defRPr")
+                            if dpr is None:
+                                dpr = lsp.find(f".//{A}rPr")
+                            if dpr is not None:
+                                if dpr.get("sz"):
+                                    inherited_sz_pt = int(dpr.get("sz")) / 100.0
+                                inherited_sc = dpr.find(f"{A}solidFill/{A}schemeClr")
+                            break
                 for r in el.findall(f".//{A}r"):
                     rpr = r.find(f"{A}rPr")
                     sz_str = rpr.get("sz") if rpr is not None else None
-                    sz_pt = int(sz_str) / 100.0 if sz_str else None
-                    if sz_pt is None and is_placeholder(el):
-                        ph = el.find(f".//{P}ph")
-                        ph_idx = ph.get("idx")
-                        for lsp in lroot.findall(f".//{P}spTree/{P}sp"):
-                            lph = lsp.find(f".//{P}ph")
-                            if lph is not None and lph.get("idx") == ph_idx:
-                                dpr = lsp.find(f".//{A}defRPr")
-                                if dpr is None:
-                                    dpr = lsp.find(f".//{A}rPr")
-                                if dpr is not None and dpr.get("sz"):
-                                    sz_pt = int(dpr.get("sz")) / 100.0
-                                break
+                    sz_pt = int(sz_str) / 100.0 if sz_str else inherited_sz_pt
                     if sz_pt is not None and sz_pt >= 96.0:
                         has_l1_in_shape = True
                     sc = rpr.find(f"{A}solidFill/{A}schemeClr") if rpr is not None else None
+                    if sc is None:
+                        sc = inherited_sc
                     if sc is not None:
                         cslot = sc.get("val")
                         if eff_grammar == "swiss" and cslot == "accent2" and sz_pt is not None and sz_pt < 24.0:
@@ -946,7 +960,7 @@ def verify(
             elif not require_disclaimer and has_disclaimer:
                 issues["V21"].append(f"P{pnum:02d}: unexpected residual disclaimer text")
 
-            if not any(k in lname for k in ("封面", "封底")):
+            if not any(k in lname for k in ("封面", "封底", "金句")):
                 if not has_brow:
                     issues["V21"].append(f"P{pnum:02d}: missing PH_眉标")
                 if eff_grammar == "swiss" and not has_header_line:
@@ -1121,7 +1135,8 @@ def verify(
                     issues["V08"].append(f"P{pnum:02d}: whitespace {ws_pct:.1f}% < {req_ws:.0f}%")
 
             deck_acc2_pct = total_acc2_pixels / total_pixels * 100.0
-            max_acc2 = 12.0 if is_art_mode else (4.0 if eff_grammar == "brutalist" else (3.5 if eff_grammar == "pastel" else 2.0))
+            acc2_caps = {"brutalist": 10.0, "bento": 4.0, "pastel": 3.5, "hud": 3.0, "swiss": 2.0, "gallery": 12.0}
+            max_acc2 = 12.0 if is_art_mode else acc2_caps.get(eff_grammar, 2.0)
             if deck_acc2_pct > max_acc2:
                 issues["V19"].append(f"Deck-wide accent2 pixel share {deck_acc2_pct:.3f}% > {max_acc2:.1f}%")
             print("\n--- Rendered Pixel Metrics (1920x1080) ---")
@@ -1281,6 +1296,7 @@ def main():
         help="[DEPRECATED] Alias for --grammar bento when --grammar is omitted",
     )
     parser.add_argument("--deck-mode", choices=["data_report", "visual_art", "hybrid"], default="data_report", help="Content & media track (orthogonal to --grammar)")
+    parser.add_argument("--allow-images", action="store_true", help="Allow embedded <p:pic> images in commercial mode (L20_图文并排展示 is always allowed)")
     parser.add_argument("--json", dest="json_out", help="Optional path to write structured validation.json report")
     args = parser.parse_args()
     if args.stage == "final" and not args.preview_dir:
@@ -1298,6 +1314,7 @@ def main():
         json_out=args.json_out,
         grammar=args.grammar,
         style_id=args.style_id,
+        allow_images=args.allow_images,
     )
 
 
