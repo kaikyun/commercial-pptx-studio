@@ -1324,11 +1324,11 @@ def _group_animation_targets(spTree, layout_name="", layout_ph_boxes=None):
         if bottom_takeaway:
             add_group(bottom_takeaway)
 
-    elif layout_name.startswith(("L01_", "L10_")):
+    elif layout_name.startswith(("L01_", "L10_", "L14_", "L15_")):
         add_group(by_names("PH_导语"))
         add_group(by_names("PH_正文"))
 
-    elif layout_name.startswith("L02_"):
+    elif layout_name.startswith(("L02_", "L16_")):
         add_group(by_names("PH_导语"))
         for k in range(1, 6):
             add_group(by_names(f"PH_目录序号_{k}", f"PH_目录条目_{k}", f"PH_目录页码_{k}"))
@@ -1342,12 +1342,24 @@ def _group_animation_targets(spTree, layout_name="", layout_ph_boxes=None):
         for k in range(1, 4):
             add_group(by_names(f"PH_KPI标签_{k}", f"PH_KPI同比_{k}", f"PH_KPI数字_{k}"))
 
+    elif layout_name.startswith("L17_"):
+        for k in range(1, 5):
+            add_group(by_names(f"PH_KPI标签_{k}", f"PH_KPI数字_{k}", f"PH_KPI同比_{k}"))
+        add_group(by_names("PH_导语"))
+
     elif layout_name.startswith("L05_"):
         # Visual-importance hierarchy: Hero KPI anchor -> Primary chart/visual -> Supporting bullets
         add_group(by_names("PH_KPI数字", "PH_KPI标签"))
         visuals = [e for e in elems if e["spid"] not in assigned and (e["tag"] in ("graphicFrame", "pic") or e["name"].startswith("FIX_"))]
         visuals.sort(key=lambda e: (round(e["x"], 2), round(e["y"], 2)))
         add_group(visuals)
+        add_group(by_names("PH_正文"))
+
+    elif layout_name.startswith(("L18_", "L20_")):
+        visuals = [e for e in elems if e["spid"] not in assigned and (e["tag"] in ("graphicFrame", "pic") or e["name"].startswith("FIX_"))]
+        visuals.sort(key=lambda e: (round(e["x"], 2), round(e["y"], 2)))
+        add_group(visuals)
+        add_group(by_names("PH_KPI数字", "PH_KPI标签"))
         add_group(by_names("PH_正文"))
 
     elif layout_name.startswith("L09_"):
@@ -1371,6 +1383,10 @@ def _group_animation_targets(spTree, layout_name="", layout_ph_boxes=None):
         for q in ("Q1", "Q2", "Q3", "Q4"):
             add_group(by_names(f"PH_KPI标签_{q}", f"PH_导语_{q}", f"PH_正文_{q}"))
 
+    elif layout_name.startswith("L19_"):
+        for k in range(1, 4):
+            add_group(by_names(f"PH_栏标_{k}", f"PH_栏题_{k}", f"PH_正文_{k}"))
+
     elif layout_name.startswith("L11_"):
         add_group(by_names("PH_KPI数字", "PH_KPI标签"))
         for k in range(1, 6):
@@ -1382,6 +1398,9 @@ def _group_animation_targets(spTree, layout_name="", layout_ph_boxes=None):
         add_group(top_charts)
         for k in range(1, 4):
             add_group(by_names(f"PH_要点标签_{k}", f"PH_正文_{k}"))
+
+    elif layout_name.startswith("L21_"):
+        add_group(by_names("PH_导语"))
 
     # Fallback / catch-all: any remaining unassigned shapes sorted in natural reading order (top->bottom, left->right)
     leftovers = [e for e in elems if e["spid"] not in assigned]
@@ -1440,11 +1459,11 @@ def apply_restrained_animation(
 ):
     """Idempotently inject XSD-valid, visual-hierarchy logical-group fade-in entrance timing.
 
-    - Restraint (motion-art-direction): cover slides (L01_/AL01_) remain static on arrival by default
+    - Restraint (motion-art-direction): cover slides (L01_/L14_/L15_/AL01_) remain static on arrival by default
       unless skip_cover=False so opening frame lands with full impact.
     - Total Stagger Cap (animation-principles): in `auto` mode, effective per-group stagger is
-      automatically compressed when (N - 1) * stagger_ms > max_total_ms (default 700ms, floor 40ms)
-      so dense slides never feel sluggish.
+      automatically compressed when (N - 1) * stagger_ms > max_total_ms (default 700ms)
+      so dense slides strictly respect the <= max_total_ms cap.
     - In `auto` mode: wraps all logical blocks in ONE auto-starting mainSeq container (`delay="0"`),
       where Group 0 starts at `0ms` (`afterEffect`, siblings `withEffect`), Group 1 at `eff_stagger`
       (`withEffect`), Group 2 at `2 * eff_stagger`, etc. — smooth cascading reveal with zero clicks.
@@ -1457,7 +1476,7 @@ def apply_restrained_animation(
     for tm in list(root.findall(f"{P}timing")):
         root.remove(tm)
 
-    if skip_cover and layout_name.startswith(("L01_", "AL01_", "A01_")):
+    if skip_cover and layout_name.startswith(("L01_", "L14_", "L15_", "AL01_", "A01_")):
         return
 
     spTree = root.find(f".//{P}spTree")
@@ -1518,7 +1537,7 @@ def apply_restrained_animation(
         n_groups = len(groups)
         eff_stagger = int(stagger_ms)
         if n_groups >= 2 and max_total_ms and (n_groups - 1) * eff_stagger > int(max_total_ms):
-            eff_stagger = max(40, int(int(max_total_ms) // (n_groups - 1)))
+            eff_stagger = max(1, int(int(max_total_ms) // (n_groups - 1)))
 
         for g_idx, grp in enumerate(groups):
             delay_ms = g_idx * eff_stagger
@@ -1889,6 +1908,19 @@ def polish_pptx(
                             bpr = sp.find(f".//{A}bodyPr")
                             if bpr is not None:
                                 bpr.set("lIns", "109728")
+
+                        if (
+                            sp_name in ("PH_眉标", "PH_标题")
+                            and cur_layout_name == "L15_上下分割封面"
+                        ):
+                            lboxes = layout_ph_boxes.get(name) or layout_ph_boxes.get(slide_to_layout.get(name, ""), {})
+                            ph_idx = ph.get("idx") if ph is not None else None
+                            box_x = lboxes[ph_idx][0] if ph_idx in lboxes else _extract_elem_bbox_in(sp)[0]
+                            if abs(box_x - 0.667) <= 0.02:
+                                bpr = sp.find(f".//{A}bodyPr")
+                                if bpr is not None:
+                                    bpr.set("lIns", "355600")  # 28pt (~0.389in)
+                                    bpr.set("rIns", "304800")  # 24pt (~0.333in)
 
                         if sp_name == "FIX_环形中心数字":
                             bpr = sp.find(f".//{A}bodyPr")

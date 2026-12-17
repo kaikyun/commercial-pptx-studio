@@ -702,6 +702,19 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
     ({ pres, C, theme } = res);
     grammar = style.grammar;
   } else {
+    let inferredTocRows = 3;
+    for (const sc of spec.slides || []) {
+      const phs = sc.placeholders || {};
+      for (const phName of Object.keys(phs)) {
+        const m = /^PH_目录(?:序号|条目|页码)_(\d+)$/.exec(phName);
+        if (m) {
+          const idx = Number(m[1]);
+          if (idx > inferredTocRows) inferredTocRows = idx;
+        }
+      }
+    }
+    const resolvedTocRows =
+      meta.tocRows !== undefined ? Number(meta.tocRows) : Math.max(3, Math.min(5, inferredTocRows));
     const res = createGridPresentation({
       title: meta.title || "商业汇报模板_v1",
       subject: meta.subject || "",
@@ -710,7 +723,7 @@ async function compileDeck(specPath, outPath, cliOpts = {}) {
       footerText: meta.footerText || "年度经营总结 · 2026",
       coverBrow: meta.coverBrow || "2026 / 年度经营报告",
       showDisclaimer: Boolean(meta.showDisclaimer),
-      tocRows: meta.tocRows || 3,
+      tocRows: resolvedTocRows,
       styleId: style.style_id,
       grammar: cliOpts.grammarOverride || spec.grammar || style.grammar,
       theme: style,

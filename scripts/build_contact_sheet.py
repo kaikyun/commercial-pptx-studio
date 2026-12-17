@@ -18,34 +18,104 @@ import glob
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
 
 FONT_CANDIDATES_BOLD = [
+    # macOS user & system CJK fonts
     os.path.expanduser("~/Library/Fonts/SourceHanSansCN-Bold.otf"),
     os.path.expanduser("~/Library/Fonts/SourceHanSansCN-Medium.otf"),
+    "/Library/Fonts/SourceHanSansCN-Bold.otf",
+    "/Library/Fonts/SourceHanSansCN-Medium.otf",
     "/System/Library/Fonts/PingFang.ttc",
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    # Linux / cloud container CJK fonts
+    os.path.expanduser("~/.local/share/fonts/SourceHanSansCN-Bold.otf"),
+    os.path.expanduser("~/.fonts/SourceHanSansCN-Bold.otf"),
+    "/usr/share/fonts/opentype/source-han-sans/SourceHanSansCN-Bold.otf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJKSC-Bold.otf",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/truetype/arphic/uming.ttc",
 ]
 
 FONT_CANDIDATES_REG = [
+    # macOS user & system CJK fonts
     os.path.expanduser("~/Library/Fonts/SourceHanSansCN-Regular.otf"),
     os.path.expanduser("~/Library/Fonts/SourceHanSansCN-Normal.otf"),
+    "/Library/Fonts/SourceHanSansCN-Regular.otf",
+    "/Library/Fonts/SourceHanSansCN-Normal.otf",
     "/System/Library/Fonts/PingFang.ttc",
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/STHeiti Light.ttc",
+    # Linux / cloud container CJK fonts
+    os.path.expanduser("~/.local/share/fonts/SourceHanSansCN-Regular.otf"),
+    os.path.expanduser("~/.fonts/SourceHanSansCN-Regular.otf"),
+    "/usr/share/fonts/opentype/source-han-sans/SourceHanSansCN-Regular.otf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJKSC-Regular.otf",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/truetype/arphic/uming.ttc",
 ]
+
+_FC_FONT_CACHE = {}
+
+
+def _discover_cjk_font_via_fontconfig(bold=False):
+    if bold in _FC_FONT_CACHE:
+        return _FC_FONT_CACHE[bold]
+    fc_match = shutil.which("fc-match")
+    if not fc_match:
+        _FC_FONT_CACHE[bold] = None
+        return None
+    weight = "bold" if bold else "regular"
+    patterns = [
+        f"Source Han Sans CN:weight={weight}",
+        f"Noto Sans CJK SC:weight={weight}",
+        f"PingFang SC:weight={weight}",
+        f"WenQuanYi Zen Hei:weight={weight}",
+        f"Source Han Serif CN:weight={weight}",
+        f":lang=zh:weight={weight}",
+    ]
+    for pat in patterns:
+        try:
+            proc = subprocess.run(
+                [fc_match, "-f", "%{file}\n", pat],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            fpath = (proc.stdout or "").strip().splitlines()[0] if proc.stdout else ""
+            if fpath and os.path.isfile(fpath) and fpath.lower().endswith((".otf", ".ttf", ".ttc")):
+                _FC_FONT_CACHE[bold] = fpath
+                return fpath
+        except Exception:
+            continue
+    _FC_FONT_CACHE[bold] = None
+    return None
 
 
 def load_font(size, bold=False):
-    candidates = FONT_CANDIDATES_BOLD if bold else FONT_CANDIDATES_REG
+    candidates = list(FONT_CANDIDATES_BOLD if bold else FONT_CANDIDATES_REG)
+    fc_path = _discover_cjk_font_via_fontconfig(bold=bold)
+    if fc_path and fc_path not in candidates:
+        candidates.append(fc_path)
     for path in candidates:
         if os.path.isfile(path):
             try:
-                return ImageFont.truetype(path, size)
+                return ImageFont.truetype(path, size), True
             except Exception:
                 continue
-    return ImageFont.load_default()
+    return ImageFont.load_default(), False
 
 
 def find_slides(preview_dir):
@@ -109,9 +179,16 @@ def build_contact_sheet(
     draw = ImageDraw.Draw(sheet)
 
     if title or subtitle:
-        f_title = load_font(34, bold=True)
-        f_sub = load_font(18, bold=False)
-        f_badge = load_font(17, bold=True)
+        f_title, has_cjk_bold = load_font(34, bold=True)
+        f_sub, has_cjk_reg = load_font(18, bold=False)
+        f_badge, _ = load_font(17, bold=True)
+        has_cjk = has_cjk_bold and has_cjk_reg
+        if not has_cjk:
+            print(
+                "[WARN] No CJK TrueType/OpenType font found on host (tried SourceHanSansCN / NotoSansCJK / PingFang / fc-match); "
+                "falling back to ASCII badge text to avoid tofu boxes.",
+                file=sys.stderr,
+            )
 
         tx = pad_outer
         ty = pad_outer - 6
@@ -120,7 +197,7 @@ def build_contact_sheet(
         if subtitle:
             draw.text((tx, ty + 48), subtitle, fill=sub_col, font=f_sub)
 
-        badge_text = f"共 {n} 页 · 16:9 高清总览"
+        badge_text = f"共 {n} 页 · 16:9 高清总览" if has_cjk else f"{n} Slides | 16:9 Overview"
         bbox = draw.textbbox((0, 0), badge_text, font=f_badge)
         tw = bbox[2] - bbox[0]
         th = bbox[3] - bbox[1]
@@ -134,7 +211,7 @@ def build_contact_sheet(
         rule_y = pad_outer + header_h - 24
         draw.line([(pad_outer, rule_y), (canvas_w - pad_outer, rule_y)], fill=rule_col, width=1)
 
-    f_num = load_font(15, bold=True)
+    f_num, _ = load_font(15, bold=True)
 
     grid_top = pad_outer + header_h
     for idx, spath in enumerate(slides):
