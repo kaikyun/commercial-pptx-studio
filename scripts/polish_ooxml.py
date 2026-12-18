@@ -679,8 +679,10 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
             else:
                 gw.set("val", "75")
             bar_colors = chart_spec.get("bar_colors", ["accent1", "accent3"])
+            bar_lbl_pos = chart_spec.get("bar_label_pos", "inBase")
             highlight_pts = chart_spec.get("highlight_pts", {})
             for s_idx, ser in enumerate(barChart.findall(f"{C}ser")):
+                bcol = bar_colors[min(s_idx, len(bar_colors) - 1)]
                 spPr = ser.find(f"{C}spPr")
                 if spPr is None:
                     spPr = etree.Element(f"{C}spPr")
@@ -688,7 +690,7 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                 else:
                     spPr.clear()
                 sf = etree.SubElement(spPr, f"{A}solidFill")
-                etree.SubElement(sf, f"{A}schemeClr", val=bar_colors[min(s_idx, len(bar_colors) - 1)])
+                etree.SubElement(sf, f"{A}schemeClr", val=bcol)
                 ln = etree.SubElement(spPr, f"{A}ln")
                 etree.SubElement(ln, f"{A}noFill")
                 s_key = str(s_idx)
@@ -706,14 +708,25 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                         insert_ordered(ser, dPt, SER_BAR_ORDER)
                 dLbls = ser.find(f"{C}dLbls")
                 if dLbls is not None:
+                    dp_el = dLbls.find(f"{C}dLblPos")
+                    if dp_el is None:
+                        insert_ordered(dLbls, etree.Element(f"{C}dLblPos", val=bar_lbl_pos), DLBLS_ORDER)
+                    else:
+                        dp_el.set("val", bar_lbl_pos)
                     old_tx = dLbls.find(f"{C}txPr")
                     if old_tx is not None:
                         dLbls.remove(old_tx)
-                    insert_ordered(dLbls, make_txpr(1200, True, "dk1"), DLBLS_ORDER)
+                    bar_txt_slot = (
+                        _best_text_slot_on(bcol, theme_slots)
+                        if (bar_lbl_pos in ("inBase", "ctr", "inEnd") and theme_slots)
+                        else "dk1"
+                    )
+                    insert_ordered(dLbls, make_txpr(1200, True, bar_txt_slot), DLBLS_ORDER)
 
         lineChart = plotArea.find(f"{C}lineChart")
         if lineChart is not None:
             line_colors = chart_spec.get("line_colors", ["accent2", "accent5"])
+            line_lbl_pos = chart_spec.get("line_label_pos", "t")
             for s_idx, ser in enumerate(lineChart.findall(f"{C}ser")):
                 lcol = line_colors[min(s_idx, len(line_colors) - 1)]
                 spPr = ser.find(f"{C}spPr")
@@ -743,6 +756,11 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
 
                 dLbls = ser.find(f"{C}dLbls")
                 if dLbls is not None:
+                    dp_el = dLbls.find(f"{C}dLblPos")
+                    if dp_el is None:
+                        insert_ordered(dLbls, etree.Element(f"{C}dLblPos", val=line_lbl_pos), DLBLS_ORDER)
+                    else:
+                        dp_el.set("val", line_lbl_pos)
                     old_tx = dLbls.find(f"{C}txPr")
                     if old_tx is not None:
                         dLbls.remove(old_tx)
@@ -757,11 +775,20 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
     elif kind == "line":
         lineChart = plotArea.find(f"{C}lineChart")
         if lineChart is not None:
-            key_pts = set(chart_spec.get("key_pts", [0, 10, 11]))
-            peak_pt = chart_spec.get("peak_pt", 10)
+            raw_key_pts = chart_spec.get("key_pts")
+            key_pts = set(raw_key_pts) if raw_key_pts is not None else None
+            raw_peak_pts = chart_spec.get("peak_pts")
+            if raw_peak_pts is not None:
+                peak_pts = set(raw_peak_pts)
+            elif "peak_pt" in chart_spec and chart_spec["peak_pt"] is not None:
+                peak_pts = {chart_spec["peak_pt"]}
+            else:
+                peak_pts = set()
             num_pts = chart_spec.get("num_pts", 12)
-            end_below = chart_spec.get("end_label_below", True)
-            for ser in lineChart.findall(f"{C}ser"):
+            end_below = chart_spec.get("end_label_below", False)
+            line_colors = chart_spec.get("series_colors", ["accent1", "accent2", "accent5", "accent3"])
+            for s_idx, ser in enumerate(lineChart.findall(f"{C}ser")):
+                lcol = line_colors[min(s_idx, len(line_colors) - 1)]
                 spPr = ser.find(f"{C}spPr")
                 if spPr is None:
                     spPr = etree.Element(f"{C}spPr")
@@ -770,7 +797,7 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                     spPr.clear()
                 ln = etree.SubElement(spPr, f"{A}ln", w="28575")  # 2.25pt
                 sf = etree.SubElement(ln, f"{A}solidFill")
-                etree.SubElement(sf, f"{A}schemeClr", val="accent1")
+                etree.SubElement(sf, f"{A}schemeClr", val=lcol)
 
                 m = ser.find(f"{C}marker")
                 if m is None:
@@ -778,23 +805,35 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                     insert_ordered(ser, m, SER_LINE_ORDER)
                 else:
                     m.clear()
-                etree.SubElement(m, f"{C}symbol", val="none")
+                if key_pts is None:
+                    etree.SubElement(m, f"{C}symbol", val="circle")
+                    etree.SubElement(m, f"{C}size", val="6")
+                    msp = etree.SubElement(m, f"{C}spPr")
+                    msf = etree.SubElement(msp, f"{A}solidFill")
+                    etree.SubElement(msf, f"{A}schemeClr", val=lcol)
+                    mln = etree.SubElement(msp, f"{A}ln", w="6350")
+                    mlsf = etree.SubElement(mln, f"{A}solidFill")
+                    etree.SubElement(mlsf, f"{A}schemeClr", val="lt1")
+                else:
+                    etree.SubElement(m, f"{C}symbol", val="none")
 
                 for dp in list(ser.findall(f"{C}dPt")):
                     ser.remove(dp)
-                for pt_i in sorted(key_pts):
+                dpt_indices = sorted(key_pts) if key_pts is not None else sorted(peak_pts)
+                for pt_i in dpt_indices:
                     dPt = etree.Element(f"{C}dPt")
                     etree.SubElement(dPt, f"{C}idx", val=str(pt_i))
                     dm = etree.SubElement(dPt, f"{C}marker")
                     etree.SubElement(dm, f"{C}symbol", val="circle")
-                    etree.SubElement(dm, f"{C}size", val="7")
+                    is_peak = pt_i in peak_pts
+                    etree.SubElement(dm, f"{C}size", val=("8" if is_peak else "7"))
                     dsp = etree.SubElement(dm, f"{C}spPr")
-                    mcol = "accent2" if pt_i == peak_pt else "accent1"
+                    mcol = "accent2" if is_peak else lcol
                     dsf = etree.SubElement(dsp, f"{A}solidFill")
                     etree.SubElement(dsf, f"{A}schemeClr", val=mcol)
                     dln = etree.SubElement(dsp, f"{A}ln", w="6350")
                     dlsf = etree.SubElement(dln, f"{A}solidFill")
-                    etree.SubElement(dlsf, f"{A}schemeClr", val=mcol)
+                    etree.SubElement(dlsf, f"{A}schemeClr", val=("lt1" if key_pts is None else mcol))
                     insert_ordered(ser, dPt, SER_LINE_ORDER)
 
                 dLbls = ser.find(f"{C}dLbls")
@@ -805,21 +844,22 @@ def polish_chart_xml(xml_bytes, chart_spec, hex_to_scheme, major_font, minor_fon
                     if old_tx is not None:
                         dLbls.remove(old_tx)
                     insert_ordered(dLbls, make_txpr(1200, True, "dk1"), DLBLS_ORDER)
-                    for pt_i in range(num_pts):
-                        if pt_i not in key_pts:
-                            dl = etree.Element(f"{C}dLbl")
-                            etree.SubElement(dl, f"{C}idx", val=str(pt_i))
-                            etree.SubElement(dl, f"{C}delete", val="1")
-                            insert_ordered(dLbls, dl, DLBLS_ORDER)
-                        elif end_below and pt_i == num_pts - 1:
-                            dl = etree.Element(f"{C}dLbl")
-                            etree.SubElement(dl, f"{C}idx", val=str(pt_i))
-                            dl.append(make_txpr(1200, True, "dk1"))
-                            etree.SubElement(dl, f"{C}dLblPos", val="b")
-                            for flag, val in [("showLegendKey", "0"), ("showVal", "1"), ("showCatName", "0"),
-                                              ("showSerName", "0"), ("showPercent", "0"), ("showBubbleSize", "0")]:
-                                etree.SubElement(dl, f"{C}{flag}", val=val)
-                            insert_ordered(dLbls, dl, DLBLS_ORDER)
+                    if key_pts is not None:
+                        for pt_i in range(num_pts):
+                            if pt_i not in key_pts:
+                                dl = etree.Element(f"{C}dLbl")
+                                etree.SubElement(dl, f"{C}idx", val=str(pt_i))
+                                etree.SubElement(dl, f"{C}delete", val="1")
+                                insert_ordered(dLbls, dl, DLBLS_ORDER)
+                            elif end_below and pt_i == num_pts - 1:
+                                dl = etree.Element(f"{C}dLbl")
+                                etree.SubElement(dl, f"{C}idx", val=str(pt_i))
+                                dl.append(make_txpr(1200, True, "dk1"))
+                                etree.SubElement(dl, f"{C}dLblPos", val="b")
+                                for flag, val in [("showLegendKey", "0"), ("showVal", "1"), ("showCatName", "0"),
+                                                  ("showSerName", "0"), ("showPercent", "0"), ("showBubbleSize", "0")]:
+                                    etree.SubElement(dl, f"{C}{flag}", val=val)
+                                insert_ordered(dLbls, dl, DLBLS_ORDER)
 
                 sm = ser.find(f"{C}smooth")
                 if sm is None:

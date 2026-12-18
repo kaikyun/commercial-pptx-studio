@@ -242,6 +242,9 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
     resolveColorHex(theme, slot, "accent1")
   );
   const directLabel = Boolean(chartSpec.directLabel);
+  const allNumericVals = series.flatMap((s) => (Array.isArray(s.values) ? s.values : [])).filter((v) => Number.isFinite(Number(v))).map(Number);
+  const hasDecimals = allNumericVals.some((v) => Math.abs(v - Math.round(v)) > 1e-6);
+  const autoNumFmt = hasDecimals ? "0.00" : "#,##0";
   const baseOpts = {
     x: rect.x,
     y: rect.y,
@@ -255,7 +258,7 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
         : directLabel && series.length <= 1 && kind !== "doughnut" && kind !== "combo" && kind !== "stacked_100"
         ? false
         : series.length > 1 || kind === "doughnut" || kind === "combo" || kind === "stacked_100",
-    legendPos: chartSpec.legendPos || (kind === "doughnut" ? "r" : "t"),
+    legendPos: chartSpec.legendPos || (kind === "doughnut" ? (chartSpec.centerKpi ? "b" : "r") : "t"),
     legendFontFace: FONT_MINOR,
     legendFontSize: 12,
     legendColor: theme.colors.accent3,
@@ -268,6 +271,7 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
     valGridLine: { color: theme.colors.accent4, size: 0.5 },
     catGridLine: { style: "none" },
     showValue: chartSpec.showValue !== undefined ? chartSpec.showValue : (directLabel || kind !== "doughnut"),
+    ...(kind !== "doughnut" && kind !== "stacked_100" ? { dataLabelFormatCode: chartSpec.dataLabelFormatCode || autoNumFmt } : {}),
     dataLabelFontFace: FONT_MINOR,
     dataLabelFontSize: 12,
     dataLabelFontBold: true,
@@ -426,18 +430,11 @@ function renderChartOnSlide(slide, pres, theme, grammar, layoutId, chartSpec, sl
     if (chartSpec.centerKpi) {
       const ck = chartSpec.centerKpi;
       const holeH = 0.86;
-      const cy = Number((rect.y + rect.h / 2 - holeH / 2).toFixed(3));
-      // On Swiss 12-col grid, snap doughnut center KPI cleanly onto grid columns (cols 3-4)
-      let cx, holeW;
-      if (grammar === "swiss_editorial" && layoutId === "L06" && slotIdx === 0) {
-        const gs = span(3, 4);
-        cx = gs.x;
-        holeW = gs.w;
-      } else {
-        holeW = Math.min(1.8, rect.w * 0.34);
-        const cxShift = ck.cxShift !== undefined ? ck.cxShift : (baseOpts.legendPos === "r" ? -rect.w * 0.06 : 0);
-        cx = Number((rect.x + rect.w / 2 - holeW / 2 + cxShift).toFixed(3));
-      }
+      const cyRatio = baseOpts.legendPos === "b" ? 0.41 : 0.5;
+      const cy = Number((rect.y + rect.h * cyRatio - holeH / 2).toFixed(3));
+      const holeW = Math.min(1.8, rect.w * 0.34);
+      const cxShift = ck.cxShift !== undefined ? ck.cxShift : (baseOpts.legendPos === "r" ? -rect.w * 0.14 : 0);
+      const cx = Number((rect.x + rect.w / 2 - holeW / 2 + cxShift).toFixed(3));
       slide.addText(
         [
           {

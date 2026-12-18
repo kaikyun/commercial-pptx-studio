@@ -2000,9 +2000,18 @@ function drawFunnelStages(slide, pres, opts = {}) {
   const vGap = 0.10;
   const layerH = Math.max(0.42, (h - vGap * (n - 1)) / n);
 
-  // Editorial single-focal rule: at most 1 focal layer uses accent2 (explicit highlight, else bottom conversion layer)
+  // Editorial single-focal rule: at most 1 focal layer uses accent2 (explicit highlight, else bottom conversion layer).
+  // Non-focal layers use a clean neutral tonal ramp (never C.text2, which collides with accent2 in S01 Klein Blue).
   let focalIdx = list.findIndex((st) => Boolean(st.highlight));
   if (focalIdx < 0) focalIdx = n - 1;
+
+  const nonFocalRamp = [
+    { fill: C.accent1, txt: C.background1, bar: C.accent1 },
+    { fill: C.accent3, txt: C.background1, bar: C.accent3 },
+    { fill: C.accent4, txt: C.text1, bar: C.accent4 },
+    { fill: C.background2, txt: C.text1, bar: C.accent4 },
+  ];
+  let nfCursor = 0;
 
   list.forEach((stage, i) => {
     const sy = y + i * (layerH + vGap);
@@ -2013,8 +2022,18 @@ function drawFunnelStages(slide, pres, opts = {}) {
     const sx = centerX - sw / 2;
 
     const isFocal = i === focalIdx;
-    const fillCol = isFocal ? C.accent2 : i === 0 ? C.accent1 : i % 2 === 1 ? C.text2 : C.background2;
-    const txtCol = isFocal || i === 0 || i % 2 === 1 ? C.background1 : C.text1;
+    let fillCol, txtCol, barCol;
+    if (isFocal) {
+      fillCol = C.accent2;
+      txtCol = C.background1;
+      barCol = C.accent2;
+    } else {
+      const tone = nonFocalRamp[Math.min(nfCursor, nonFocalRamp.length - 1)];
+      nfCursor += 1;
+      fillCol = tone.fill;
+      txtCol = tone.txt;
+      barCol = tone.bar;
+    }
 
     slide.addShape(S.trapezoid || S.rect, {
       objectName: `DIAG_funnel_layer_bg_${i + 1}`,
@@ -2062,7 +2081,7 @@ function drawFunnelStages(slide, pres, opts = {}) {
       y: _r(sy),
       w: 0.08,
       h: _r(layerH),
-      fill: { color: isFocal ? C.accent2 : C.accent1 },
+      fill: { color: barCol },
       line: { type: "none" },
     });
 
