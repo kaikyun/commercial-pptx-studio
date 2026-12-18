@@ -48,3 +48,17 @@
 - **Morph 平滑切换的跨版本兼容与 XSD 校验**：PowerPoint 2016+ Morph 属于扩展命名空间 `p159`（`http://schemas.microsoft.com/office/powerpoint/2015/09/main`），直接写 `<p:transition><p159:morph/></p:transition>` 会导致 ISO-29500 `pml.xsd` 校验失败。正确写法是包裹在 `<mc:AlternateContent>` 内（`Choice Requires="p159"` 放 `<p159:morph option="byObject"/>` 与 `p14:dur`，`Fallback` 放标准 `<p:transition><p:fade/></p:transition>`），并按 `CT_Slide` 顺序插在 `<p:timing>` / `<p:extLst>` 之前（已固化于 `polish_ooxml.py --transition morph`）。
 - **克制入场动画（`--animate fade_in`）与 PptxGenJS `id="25"` 撞号坑**：严禁按 `<p:spTree>` 写入顺序硬截断前 6 个元素或给每个 `withEffect` 拆独立顶层 `<p:par>` 并写死相同延迟（会导致后半页开场常驻、底部结论先于主图出场、同组元素同时乱飘）。`polish_ooxml.py` 已升级为：**① 先执行 `_ensure_unique_spids()` 全页去重 `cNvPr/@id`**（根除 PptxGenJS 硬编码页码 `sldNum id="25"` 与多元素页第 25 个图形撞号的隐藏 Bug）；**② 按 `L01–L13` 版式语义与视觉阅读顺序归为逻辑区块**（页眉/标题/页码/坐标轴常驻，主图先于底部结论，同卡/同行/同象限/同流程步含图标与底框同步入场）；**③ 在单个自动入口 `mainSeq` `<p:par>` 容器内以 `afterEffect (0ms)` + `withEffect` 递增延迟（默认 `--animate-stagger-ms 180`，即 `0 → 180 → 360ms…`）输出**（`click` 模式则为每个逻辑块生成独立 `delay="indefinite"` 点击组），100% 通过 `validate.py` OOXML 校验。支持 `--animate-only` 仅重排动效而不改动既有图表与视觉。
 - **演讲者备注（`notesSlides`）字体清理**：PptxGenJS `slide.addNotes()` 会生成 `notesMaster1.xml` 与 `notesSlide*.xml`（默认可能带西文字体或小字号），`polish_ooxml.py` 已同步对其执行 `replace_srgb_with_scheme` 与 `normalize_fonts_in_tree`，确保备注页同样零硬编码 RGB、字体规范为 `+mn-lt`/`+mn-ea`。
+
+## 6. 二次精修、WPS 实测图表与漏斗避坑铁律
+1. **禁止对已带主题的 `.pptx` 裸跑 `polish_ooxml.py`（否则回落 Office 默认黄色主题）**：
+   - 若 `.pptx` 已完成主题注入，仅需补充或调整页面切换/入场动效时，**必须加 `--animate-only`**；若需重跑完整精修，**必须同时传入 `--theme <theme.json>` 与对应 `chart_specs.json`**。裸跑会导致 `chart*.xml` 的扇区/图例颜色被重置为未映射槽位，在 WPS/PowerPoint 中回落成 Office 默认 `accent4` 黄色（`#FFC000`）。
+2. **小数图表必须自动匹配 `0.00` 数字格式（防 WPS 取整为 `0`）**：
+   - 凡含小数序列（如 `0.09`–`0.23` 亿元）的原生图表，若 `dataLabelFormatCode` 沿用默认整数 `#,##0`，WPS 会将全部数据标签四舍五入显示为 `0`。`compile_deck.js` 已固化自动检测小数并切换 `0.00`；手写图表配置时严禁对小数序列使用 `#,##0`。
+3. **环形图带中心 KPI 时必须改用底部图例并显式锁死 `<c:manualLayout>`**：
+   - 右侧图例会挤压环形图实际绘图区偏左，导致按外框 50% 居中的 `FIX_环形居中数字` 视觉偏右错位。`compile_deck.js` 已默认在 `centerKpi` 模式下将图例置于底部（`legendPos="b"`）并对齐绘图区中心坐标。
+4. **独立折线图默认全量显示数据点与标签**：
+   - `polish_ooxml.py` 不再默认硬编码 `key_pts = [0, 10, 11]` 并写 `<c:delete val="1"/>` 隐藏中间折点（会导致 6 月等核心波峰数值消失）；默认全量显示圆点标记与数值标签，仅在 `chart_specs` 显式传入 `key_pts` 时才启用抽样隐藏，并支持用 `peak_pts` 高亮双峰值。
+5. **双轴柱线组合图（`combo`）防文字堆叠**：
+   - 当柱体高度与折线点高度接近时，柱顶 `outEnd` 与折线上方 `t` 会直接撞字。`polish_ooxml.py` 已默认将组合图柱状标签设为 `bar_label_pos="inBase"`（并按柱体底色自动计算 WCAG 高对比度文字槽位），折线标签保持 `t`；必要时配合微调左右双轴 `min`/`max` 让折线完整悬浮在柱体上方。
+6. **转化漏斗单焦点色阶与右侧说明卡 1:1 联动**：
+   - `diagram_atoms.js` 的 `drawFunnelStages` 严禁拿 `C.text2`（`dk2`）填充非焦点漏斗层（在 `S01` 等风格下 `dk2` 与主色 `accent2` 撞色，导致多层同蓝）。已统一改为中性明度递进色阶 + 唯一强调色焦点层，右侧说明卡片的左侧竖条颜色与对应漏斗层 1:1 严格一致。
