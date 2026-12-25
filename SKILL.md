@@ -1,16 +1,6 @@
 ---
 name: commercial-pptx-studio
-description: >-
-  End-to-end production workflow for creating commercially sellable, 100% native
-  editable 16:9 Chinese PowerPoint (.pptx) templates parameterized by job role/scenario,
-  content mode (data_report / visual_art / hybrid), and dual visual engines (Engine A:
-  pure native vector grid/art masters; Engine B: textless AI fine-art visual layers +
-  native editable typography & replaceable image frames). Activate when the user asks to
-  "输出一个【XXX岗位】的模板，采用【XXX风格】", "做一套可商用可编辑PPT模板",
-  "按指定岗位和风格生成PPTX模板", or requests either a commercial data-report deck
-  or an artistic/editorial/gallery slide template (e.g. Song ink wash, Bauhaus,
-  Neo-Brutalist, Zen gallery, Impressionist, Retro film) with named masters,
-  placeholders, OOXML XSD validation, and 1920x1080 rendered visual QA.
+description: 商用可编辑 16:9 中文 PPTX 模板端到端流水线（按岗位/场景、data_report/visual_art/hybrid 与双视觉引擎出图，含命名母版、OOXML 校验与 1080p 视觉 QA）。说「输出一个某岗位某风格的模板」「做一套可商用可编辑PPT模板」「生成PPTX模板」时触发。
 ---
 
 # Commercial PPTX Studio（商用可编辑 PPT 模板双轨双引擎生产流水线）
